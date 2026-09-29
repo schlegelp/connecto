@@ -11,6 +11,87 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 Below `1.0` a minor bump can still change behaviour you were relying on; those changes
 are listed under **Changed** rather than left for you to find.
 
+## [0.3.0] - 2026-09-29
+
+Mostly speed: skeletons, meshes and the L2 namespace now fetch in parallel. It is a
+minor rather than a patch release because two defaults change what you get back - the
+cell-class columns and the default mesh level of detail - and because the DracoPy
+floor goes up.
+
+### Added
+
+- `meshes.get(lod_fallback=True)`: small neurons often don't get downsample to the level
+  you ask for. With `lod_fallback=True`, gets the coarsest level it does have, instead
+  of raising. That is what a mixed batch wants - `lod=2, lod_fallback=True`.
+- `DatasetSpec.mesh_lod`, the default level of detail for a dataset's meshes. It belongs
+  to the mesh bucket rather than to a backend, so both doors of a dataset agree.
+- `MultiResMeshSource.get(clamp=True)`, and a `has_lods` flag on mesh sources so callers
+  ask whether a level means anything rather than sniffing the URL.
+- `max_workers=` on `skeletons.get()`, and on `meshes.get()` for both doors. `parallel=`
+  also reaches the graphene mesh reader, which previously accepted it and ignored it.
+- Progress bars on every method of the L2 namespace.
+
+### Changed
+
+- **`superclass`, `class` and `subclass` are three separate canonical columns**, each fed
+  from exactly one source column and never coalesced into one another. A neuron with no
+  cell class now has none, rather than borrowing the tier above. MANC's `class` and
+  FANC's `primary class` hold superclass-level values (`descending neuron`, `glia`, ...),
+  so both now feed canonical `superclass` and neither has a canonical `class`;
+  `ids("class:descending neuron")` on MANC refuses rather than answering at the wrong
+  level. `annotations.search` covers all three levels.
+- **The default mesh level of detail is per dataset, and clamped per object.**
+  hemibrain, male-CNS, MANC, fish2 and probed neuPrint datasets keep level 1; everything
+  else defaults to 0. `FlyWire()` meshes are therefore finer than before and now
+  identical to `FlyWire(backend="cave")`. A defaulted level is clamped to the levels each
+  object has; a level you name explicitly is not, and still raises if it does not exist
+  (see `lod_fallback` above).
+- **Requires `DracoPy>=2.1.0`** (was `>=1.4.0`). 2.1 is the first release that frees the
+  GIL while decoding, so mesh fragments decode across threads - 4.2x faster serially and
+  3.5-5.6x more across 8 threads. 2.0 does *not*, despite the major version. If
+  cloud-volume shares the environment it must be `>=12.15.1`, since every earlier
+  release pins `DracoPy<2.0.0`; see the installation page.
+- Skeletons are fetched in parallel on every route. Over 16 neurons: FlyWire's bucket
+  2.2 s -> 0.22 s, MICrONS' skeleton service 52.6 s -> 5.3 s, hemibrain's neuPrint store
+  5.6 s -> 1.3 s. Results keep the order you asked for.
+- Meshes are faster: fragment fan-out is no longer capped at 8, decoding runs on the
+  fetch workers, and seam welding is ~8x quicker with byte-identical output. One Aedes
+  neuron 5.3 s -> 2.3 s; eight 22.5 s -> 10.8 s; two hemibrain meshes at LOD 0
+  2.41 s -> 0.97 s. `DEFAULT_MESH_WORKERS` goes from 4 to 8.
+- The L2 namespace fans out per neuron, and `l2.skeleton` overlaps its two fetches.
+  Over 6 MICrONS neurons, all four methods run about 2x faster.
+- neuPrint clients are pooled on the dataset rather than deep-copied per call, so the
+  TLS handshakes are paid once: 9 hemibrain skeletons go 4.6 s -> ~1.3 s after the
+  first call.
+- CAVE's connection pool is raised to fit connecto's fan-out, through caveclient's
+  `set_session_defaults`. It only ever raises, and keeps any retry policy or larger pool
+  you have already set.
+- `meshes.get()` builds its `navis.MeshNeuron`s with `process=False`.
+- male-CNS moved to the public neuPrint server, `neuprint.janelia.org`.
+- `DEFAULT_SKELETON_WORKERS` is now `connecto.core.parallel.DEFAULT_NEURON_WORKERS`.
+
+### Fixed
+
+- `FlyWire().meshes.get(...)` raised "Level of detail 1 out of range" for neurons whose
+  octree has one level. neuPrint's mesh path hard-coded `lod=1`, which only holds for
+  the Janelia buckets.
+- FlyWire's and BANC's neuPrint sources overwrote `class` with `superclass` - all
+  107,504 FlyWire cell classes and 89,409 BANC ones were lost, with no `class_raw` kept.
+  male-CNS put subclass values (`lt`, `xn`, `pm`) into `class` for 14,067 bodies, and
+  Aedes coalesced the other way round.
+- L2 `dotprops` and `skeleton` could carry garbage for chunks the L2 cache had no
+  principal axis or position for: caveclient fills a missing attribute with
+  uninitialised memory, not NaN. connecto now asks for the unsplit frame, where
+  missing is honestly null.
+- Unknown keyword arguments to `skeletons.get()` and `meshes.get()` were swallowed
+  silently - `wrokers=2` ran at the default. They now raise `TypeError`.
+- "Connection pool is full, discarding connection" warnings from CAVE at raised
+  `max_workers`, each of which cost a fresh TLS handshake on the next read.
+- A race in which concurrent skeleton workers could leave cloud-volume's root check
+  permanently stubbed out on a shared client.
+- Cold-cache precomputed volumes are built under a lock, so parallel workers no longer
+  each fetch the same `info`.
+
 ## [0.2.0] - 2026-08-21
 
 ### Added
@@ -171,6 +252,7 @@ Initial release: one interface over CAVE and neuPrint.
 - `ds.cite()`, because connecto knows exactly which dataset produced the numbers in your
   figure.
 
+[0.3.0]: https://github.com/schlegelp/connecto/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/schlegelp/connecto/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/schlegelp/connecto/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/schlegelp/connecto/releases/tag/v0.1.0
