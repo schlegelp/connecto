@@ -726,42 +726,18 @@ def test_pool_ceiling_covers_the_mesh_fan_out():
     assert adapter._pool_maxsize == limits.POOL_MAXSIZE
 
 
-@pytest.mark.parametrize(
-    ("version", "threaded"),
-    [
-        ("1.4.0", False),
-        ("1.7.0", False),
-        # Published before the GIL work landed, and measured to behave exactly like
-        # 1.7 - the case a major-version check got wrong.
-        ("2.0.0", False),
-        ("2.0.9", False),
-        ("2.1.0", True),
-        ("2.1.3", True),
-        ("2.10.0", True),
-        ("3.0.0", True),
-        # The one that tells numbers from strings: "10.0.0" < "2.1" lexically.
-        ("10.0.0", True),
-        ("2.1.0rc1", True),
-        ("weird", False),
-    ],
-)
-def test_decode_workers_follows_the_installed_dracopy(version, threaded, monkeypatch):
-    """Decode threads only where decoding can actually overlap.
+def test_decode_workers_stays_within_the_documented_cap():
+    """A library may not size a thread pool by the whole machine.
 
-    DracoPy holds the GIL through `decode` until 2.1 (seung-lab/DracoPy#67); before
-    that, pointing threads at it costs a few percent and gains nothing. connecto
-    declares `DracoPy>=1.4.0`, so that is most installs, and they must come out at 1
-    - which `MultiResMeshSource.get` turns into the plain serial loop rather than a
-    pool of one.
+    `DEFAULT_DECODE_WORKERS` follows the core count, and the cap is the part worth
+    pinning: connecto runs inside other people's pipelines, and the measured curve is
+    flat past 8, so a 64-core host has nothing to gain from 64 decode threads - and
+    this pool nests inside the per-neuron one, so the product is what actually gets
+    spawned.
     """
-    from connecto.precomputed import limits
+    from connecto.precomputed.mesh import DEFAULT_DECODE_WORKERS
 
-    monkeypatch.setattr(limits.importlib.metadata, "version", lambda _: version)
-    limits.decode_workers.cache_clear()
-    try:
-        assert (limits.decode_workers() > 1) is threaded
-    finally:
-        limits.decode_workers.cache_clear()
+    assert 1 <= DEFAULT_DECODE_WORKERS <= 8
 
 
 # ------------------------------------------------------------------- seam welding

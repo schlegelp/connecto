@@ -25,7 +25,13 @@ dependencies = [
     # Meshes are draco-encoded everywhere connecto reads them, and unlike
     # compressed_segmentation there is no reasonable pure-Python fallback for
     # draco. It is a self-contained wheel with no dependencies of its own.
-    "DracoPy>=1.4.0",
+    #
+    # 2.1 is the first release that lets go of the GIL while decoding
+    # (seung-lab/DracoPy#67), which is what lets the mesh readers decode fragments
+    # on their fetch workers instead of one at a time - see
+    # `precomputed.mesh.DEFAULT_DECODE_WORKERS` for what that buys. Note 2.0 does
+    # *not*, whatever the major version suggests, which is why this is not >=2.
+    "DracoPy>=2.1.0",
     "networkx>=3.0",
 ]
 
@@ -50,7 +56,9 @@ voxels = ["fastremap>=1.14", "compressed-segmentation>=2.3"]
 # cloud-volume is a *test* dependency: `tests/test_precomputed.py` reads the same
 # boxes and meshes through both readers and asserts they agree, so it is the oracle
 # connecto's own precomputed reader is checked against. Nothing ships importing it.
-dev = ["pytest>=8.0", "pytest-cov", "ruff>=0.15", "cloud-volume>=8.0"]
+# 12.15.1 is the first cloud-volume whose own pin allows DracoPy 2 (12.15.0 still
+# says <2.0.0), so anything older cannot be resolved alongside the floor above.
+dev = ["pytest>=8.0", "pytest-cov", "ruff>=0.15", "cloud-volume>=12.15.1"]
 # The API reference is generated from the docstrings, so mkdocstrings is not
 # optional for a *complete* build - without it the reference pages come out empty.
 docs = ["zensical>=0.0.50", "mkdocstrings[python]>=1.0.6"]

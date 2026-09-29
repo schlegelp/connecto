@@ -285,14 +285,12 @@ class GrapheneMeshSource:
         """One fragment, start to finish, on a worker thread.
 
         Decoding runs here rather than back on the calling thread because draco
-        decoding is the one part of this that a thread can genuinely overlap:
-        DracoPy 2.1 releases the GIL for it (seung-lab/DracoPy#67), and a large Aedes
-        neuron's 71 fragments decode in 46 ms across the pool against 159 ms serially.
-        Before 2.1 the decode holds the GIL, and this arrangement is still no worse:
-        the work has to happen on some thread, and doing it here at least overlaps
-        it with the reads still in flight. Unlike ``MultiResMeshSource``, then, there
-        is no :func:`~connecto.precomputed.limits.decode_workers` gate here - the
-        pool exists for the reads either way.
+        decoding is the one part of this that a thread can genuinely overlap: DracoPy
+        releases the GIL for it (seung-lab/DracoPy#67, required from 2.1), and a
+        large Aedes neuron's 71 fragments decode in 46 ms across the pool against
+        159 ms serially. There is no separate worker budget for it, unlike
+        ``MultiResMeshSource``: this pool exists for the reads, and the decode rides
+        along on whichever worker fetched the bytes.
 
         Chunk-boundary marking comes along for the ride: it is numpy, so it holds the
         GIL and parallelises poorly, but it needs the fragment's own label and doing

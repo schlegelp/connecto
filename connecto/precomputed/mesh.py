@@ -19,17 +19,42 @@ Spec: https://github.com/google/neuroglancer/blob/master/src/datasource/precompu
 from __future__ import annotations
 
 import json
+import os
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 import numpy as np
 
 from ..exceptions import MissingDependencyError
-from .limits import DEFAULT_MESH_PARALLEL, decode_workers
+from .limits import DEFAULT_MESH_PARALLEL
 from .sharding import ShardingSpec, ShardReader
 from .store import Store
 
-__all__ = ["mesh_source", "MultiResMeshSource", "LegacyMeshSource", "MultiResManifest"]
+__all__ = [
+    "DEFAULT_DECODE_WORKERS",
+    "mesh_source",
+    "MultiResMeshSource",
+    "LegacyMeshSource",
+    "MultiResManifest",
+]
+
+
+#: Threads for decoding draco fragments that have *already* been fetched.
+#:
+#: Not in :mod:`connecto.precomputed.limits` with the other fan-outs: those three are
+#: interdependent - their product is what a connection pool has to hold - and this one
+#: opens no sockets and feeds no product. It is CPU work, so it wants about as many
+#: workers as there are cores rather than far more, and it lives beside its only
+#: consumer, :class:`MultiResMeshSource`.
+#:
+#: It pays because DracoPy lets go of the GIL while decoding from 2.1
+#: (seung-lab/DracoPy#67), which ``pyproject.toml`` requires: the same 215 fragments
+#: take 510 ms serially and 92-146 ms across 8 threads, where 1.7 and 2.0 took
+#: ~1990 ms however many threads were pointed at them.
+#:
+#: Capped at 8 because the curve is flat past there and connecto is a library that
+#: runs inside other people's pipelines.
+DEFAULT_DECODE_WORKERS = min(os.cpu_count() or 4, 8)
 
 
 def _decode_draco(binary: bytes):
@@ -170,13 +195,12 @@ class MultiResMeshSource:
     # the URL, so a format that grows levels only has to say so in one place.
     has_lods = True
 
-    def __init__(self, store: Store, info: dict, parallel: int | None = None):
+    def __init__(
+        self, store: Store, info: dict, parallel: int = DEFAULT_DECODE_WORKERS
+    ):
         self.store = store
         self.info = info
-        # Decode workers, not download workers - see `get`. `None` defers to
-        # `limits.decode_workers()`, which cannot be settled at import time because
-        # it depends on which DracoPy is installed.
-        self.parallel = parallel
+        self.parallel = parallel  # decode workers, not download workers - see `get`
         self.transform = info.get("transform")
         self.quantization_bits = int(info.get("vertex_quantization_bits", 16))
         spec = info.get("sharding")
@@ -222,10 +246,10 @@ class MultiResMeshSource:
         ``parallel`` buys something different here than on the other two sources. A
         whole LOD is one contiguous byte range, so there is exactly one request to
         make and no downloading to spread out - but that range holds dozens of
-        independently draco-encoded fragments, and those can decode in parallel.
-        Whether that is worth doing depends on the installed decoder, so the default
-        comes from :func:`~connecto.precomputed.limits.decode_workers`; at one
-        worker this runs the plain serial loop rather than a pool of one.
+        independently draco-encoded fragments, and those decode in parallel, because
+        DracoPy releases the GIL while it works. One hemibrain neuron's 60 LOD-0
+        fragments: 163 ms serially against 37 ms across 8 workers. The default is
+        :data:`DEFAULT_DECODE_WORKERS`.
         """
         segid = int(segid)
         manifest, filename, origin = self._manifest_and_data_origin(segid)
@@ -270,17 +294,9 @@ class MultiResMeshSource:
             return _apply_transform(v, self.transform), f
 
         budget = self.parallel if parallel is None else int(parallel)
-        if budget is None:
-            budget = decode_workers()
-        workers = max(1, min(budget, len(fragments) or 1))
-
-        if workers == 1:
-            # Not a one-worker pool: on a GIL-holding DracoPy that is the common
-            # case, and it should cost exactly what the plain loop costs.
-            pieces = [decode(item) for item in fragments]
-        else:
-            with ThreadPoolExecutor(max_workers=workers) as pool:
-                pieces = list(pool.map(decode, fragments))
+        workers = max(1, min(budget, len(fragments)))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            pieces = list(pool.map(decode, fragments))
 
         return _build(*_join(pieces))
 

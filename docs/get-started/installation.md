@@ -46,6 +46,14 @@ These are hard dependencies, not extras:
     `tests/test_precomputed.py` reads the same cutouts and the same meshes both ways
     and asserts they agree, so cloud-volume is a development dependency.
 
+    It does constrain cloud-volume for anyone who has both, though. connecto needs
+    `DracoPy >= 2.1` — the first release that frees the GIL while decoding, which is
+    what lets it decode mesh fragments in parallel — and every cloud-volume up to and
+    including 12.15.0 pins `DracoPy < 2.0.0`. So if cloud-volume is in the same
+    environment it has to be `>= 12.15.1`, which is the first release whose own pin
+    allows DracoPy 2. Otherwise the install fails to resolve rather than running
+    slowly.
+
 !!! warning "caveclient must be ≥ 8.0"
 
     This is pinned for a reason. Before 8.0, caveclient streamed query results as
