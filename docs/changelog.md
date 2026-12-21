@@ -11,6 +11,39 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 Below `1.0` a minor bump can still change behaviour you were relying on; those changes
 are listed under **Changed** rather than left for you to find.
 
+## [Unreleased]
+
+### Added
+
+- Fast supervoxel lookup for FlyWire and Aedes. `segmentation.locs_to_supervoxels` now
+  asks a lookup service — spine's transform service for FlyWire, the MRC-LMB's for
+  Aedes, the same ones fafbseg uses — which answers a whole batch of points in one
+  request. For 2,000 synapse positions that is about 1–2 s instead of 50–90 s, with
+  the same supervoxel for every point. `locs_to_segments` and `neuron_to_segments`
+  on the CAVE door get faster with it.
+- `via="auto" | "service" | "volume"` on `locs_to_supervoxels`, `locs_to_segments`
+  and `neuron_to_segments`. `"auto"` uses the service where there is one and falls
+  back to reading the volume, with a warning, when it does not respond.
+  With `via="service"` a failure raises `ConnectoServerError`, whose `kind` says
+  whether it was the network, the server refusing, or the server breaking.
+- `scale=` on `locs_to_supervoxels`, to ask the service for a coarser scale. Refused
+  on a dataset without a lookup service; if `"auto"` has to fall back to the volume,
+  a warning says the scale was not used.
+- `DatasetSpec.supervoxel_source` and `SupervoxelLookupSource`, to declare a lookup
+  service for a dataset.
+- `server_status()` lists the lookup service as `supervoxel lookup`. It is probed
+  without your CAVE token, which has no business going to another host.
+  `wait_until_available()` does not wait on it unless you name it with `service=`,
+  since connecto reads the volume when it is down.
+
+### Changed
+
+- `locs_to_segments` and `locs_to_supervoxels` return 0 for a point with a NaN or
+  infinite coordinate, on every route. Reading the volume used to turn such a point
+  into a garbage voxel index.
+- `neuron_to_segments` looks up all neurons' nodes in one go rather than one neuron
+  at a time. Same rows, same order.
+
 ## [0.3.0] - 2026-09-29
 
 Mostly speed: skeletons, meshes and the L2 namespace now fetch in parallel. It is a

@@ -37,11 +37,13 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass
+from urllib.parse import urlparse
 
 import requests
 
 from .auth import CAVE_GLOBAL_SERVER, auth_errors, get_token
 from .exceptions import ConnectoError, ConnectoServerError
+from .lookup_service import SERVICE_NAME, info_url
 
 __all__ = [
     "server_status",
@@ -69,6 +71,8 @@ class _Service:
     name: str
     url: str  # a real, cheap endpoint on that service - not a synthetic health check
     backs: str  # what, in connecto's terms, stops working when this is down
+    # False for hosts outside the deployment: a CAVE token has no business there.
+    send_token: bool = True
 
 
 # The probe URLs are the *real query surface* wherever there is a cheap one. For
@@ -157,8 +161,34 @@ def _services_for(service: str, *, dataset=None, server=None, client=None) -> li
     return []
 
 
+def _lookup_services(dataset) -> list[_Service]:
+    """The supervoxel lookup service(s), if the dataset has any.
+
+    Only on a CAVE door: supervoxels need a chunkedgraph behind them, so that is the
+    only door that uses the service. Probed at ``/info/``, the same endpoint the
+    first lookup reads.
+
+    Listed by ``server_status`` but kept out of ``_services_for``, which also builds
+    CAVE error messages: a hung third-party host should not add seconds to an error
+    it has nothing to do with. And not probed by ``wait_until_available`` unless
+    asked for by name, because when it is down connecto reads the volume instead.
+    """
+    src = dataset.spec.supervoxel_source
+    if dataset.backend_kind != "cave" or src is None:
+        return []
+    return [
+        _Service(
+            SERVICE_NAME,
+            info_url(url),
+            "fast locs_to_supervoxels / locs_to_segments (falls back to the volume)",
+            send_token=False,
+        )
+        for url in src.urls
+    ]
+
+
 def _probe(svc: _Service, token: str | None, timeout: int = PROBE_TIMEOUT) -> dict:
-    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    headers = {"Authorization": f"Bearer {token}"} if token and svc.send_token else {}
     t0 = time.perf_counter()
     try:
         r = requests.get(svc.url, headers=headers, timeout=timeout)
@@ -180,7 +210,7 @@ def _probe(svc: _Service, token: str | None, timeout: int = PROBE_TIMEOUT) -> di
 
 
 def _row(svc: _Service, status: str, elapsed: float, code: int | None) -> dict:
-    host = svc.url.split("//", 1)[-1].split("/", 1)[0]
+    host = urlparse(svc.url).netloc
     return {
         "service": svc.name,
         "server": host,
@@ -205,7 +235,7 @@ def _probe_all(
 # ---------------------------------------------------------------------- status
 
 
-def server_status(dataset, *, timeout: int = PROBE_TIMEOUT):
+def server_status(dataset, *, timeout: int = PROBE_TIMEOUT, _lookup: bool = True):
     """Which servers behind ``dataset`` are answering, right now.
 
     Probes each service that the dataset's backend depends on and reports what it
@@ -254,6 +284,8 @@ def server_status(dataset, *, timeout: int = PROBE_TIMEOUT):
 
     token = get_token(service, server=ds._auth_server).token
     services = _services_for(service, dataset=ds, client=client)
+    if _lookup:
+        services += _lookup_services(ds)
     return pd.DataFrame(_probe_all(services, token, timeout))
 
 
@@ -301,7 +333,10 @@ def wait_until_available(
     n = 0
 
     while True:
-        df = server_status(dataset)
+        # The lookup service only if asked for by name: when it is down connecto
+        # reads the volume instead, so there is nothing to wait for - and a hung
+        # one would add a full probe timeout to every poll.
+        df = server_status(dataset, _lookup=(service == SERVICE_NAME))
 
         rows = df
         if service:

@@ -24,6 +24,7 @@ from ..core.spec import (
     Cap,
     DatasetSpec,
     SparseVolSource,
+    SupervoxelLookupSource,
 )
 
 # aedes_main records side as L / R / M (with ~530 blanks, which are not a side).
@@ -136,6 +137,14 @@ AEDES_SPEC = DatasetSpec(
         ),
         scales=(1,),
         downsample=(2, 2, 1),
+    ),
+    # The same MRC-LMB service also maps points to supervoxels, in one request,
+    # at scale 0 (16x16x45 nm), the volume's own resolution: 2,000 of 2,000 synapse
+    # positions give the same supervoxel either way. See
+    # `Segmentation.locs_to_supervoxels`.
+    supervoxel_source=SupervoxelLookupSource(
+        urls=("https://flyem.mrc-lmb.cam.ac.uk/transform-service",),
+        dataset="wclee_aedes_brain",
     ),
     capabilities=frozenset(
         {

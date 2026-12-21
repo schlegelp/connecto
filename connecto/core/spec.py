@@ -23,6 +23,7 @@ __all__ = [
     "BackendSpec",
     "AnnotationSource",
     "SparseVolSource",
+    "SupervoxelLookupSource",
     "DatasetSpec",
     "Publication",
     "BACKEND_LIMITS",
@@ -450,6 +451,38 @@ class SparseVolSource:
 
 
 @dataclass(frozen=True)
+class SupervoxelLookupSource:
+    """A service that answers "which supervoxel is at this point?" in one request.
+
+    Reading the volume costs one storage request per chunk the points touch, which
+    for points spread across a brain is close to one request per point. A lookup
+    service keeps the supervoxel volume next to itself and answers the whole batch
+    in a single POST. These are the "transform services" fafbseg calls
+    ``lookup_services``: the same software, run at spine (itanna.io) and at the
+    MRC-LMB.
+
+    ``urls`` are tried in order; the first one that answers and lists ``dataset``
+    wins, and if none does, connecto reads the volume as before. What scales a
+    service offers and what voxel size it expects are read from its ``/info/``
+    rather than written down here: they belong to the deployment, and a copy kept in
+    source would be wrong the day somebody adds a scale.
+    """
+
+    urls: tuple[str, ...]
+
+    # The name the service knows this segmentation by - not the datastack name.
+    # FlyWire's public and production stacks share one watershed, so both point at
+    # `flywire_190410`, the date that watershed was made.
+    dataset: str
+
+    def __post_init__(self):
+        urls = (self.urls,) if isinstance(self.urls, str) else self.urls
+        object.__setattr__(self, "urls", tuple(u.rstrip("/") for u in urls))
+        if not self.urls:
+            raise ValueError("A SupervoxelLookupSource needs at least one URL.")
+
+
+@dataclass(frozen=True)
 class DatasetSpec:
     """Everything connecto knows about a dataset."""
 
@@ -533,6 +566,12 @@ class DatasetSpec:
     # `connecto.voxels.dvid`), because those servers are not public knowledge and a
     # URL pinned in source would be both a leak and wrong by the next release.
     sparsevol_source: SparseVolSource | None = None
+
+    # A service that maps points to supervoxels in one request, if one serves this
+    # dataset. When set, `segmentation.locs_to_supervoxels` (and so
+    # `locs_to_segments` on a chunkedgraph) asks it first and reads the volume only
+    # if it is down. See `SupervoxelLookupSource`.
+    supervoxel_source: SupervoxelLookupSource | None = None
 
     # Which neuroglancer to send people to, and which *state dialect* it speaks.
     #

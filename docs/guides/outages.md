@@ -133,6 +133,22 @@ connecto reports which **services** are answering and what each one backs; the l
 from that to your particular call is left to you, because that is the part it cannot
 make safely.
 
+## When the supervoxel lookup service is down
+
+FlyWire and Aedes map points to supervoxels through a lookup service — spine's
+transform service for FlyWire, the MRC-LMB's for Aedes — which answers a whole batch
+in one request. It shows up in `server_status()` as `supervoxel lookup`.
+
+This one connecto *does* work around, because there is a second route to the same
+answer: if the service does not respond, `locs_to_supervoxels` (and `locs_to_segments`
+on a CAVE door) logs a warning and reads the volume instead. That gives the same
+supervoxels, just much more slowly — tens of seconds rather than one for a few
+thousand scattered points. A service that failed is left alone for five minutes, so
+you wait on a hung service once, not on every call.
+
+Pass `via="service"` to fail instead of falling back, or `via="volume"` to skip the
+service altogether.
+
 ## Catching it
 
 ```python

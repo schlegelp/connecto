@@ -12,6 +12,9 @@ on what it does *not* say. A confidently wrong hint is worse than no hint.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
+import pandas as pd
 import pytest
 import requests
 
@@ -285,3 +288,59 @@ def test_wait_on_an_unknown_service_is_an_error_not_a_silent_pass(ds, monkeypatc
 
     with pytest.raises(ValueError, match="no service 'materialise'"):
         servers.wait_until_available("flywire", service="materialise", verbose=False)
+
+
+# ------------------------------------------------------- the supervoxel lookup service
+
+
+def test_the_lookup_service_is_probed_without_the_cave_token(monkeypatch):
+    svcs = servers._lookup_services(
+        SimpleNamespace(spec=co.get_spec("aedes"), backend_kind="cave")
+    )
+    assert [s.url for s in svcs] == [
+        "https://flyem.mrc-lmb.cam.ac.uk/transform-service/info/"
+    ]
+
+    sent = {}
+
+    def fake_get(url, headers=None, timeout=None):
+        sent["headers"] = headers
+        return SimpleNamespace(status_code=200)
+
+    monkeypatch.setattr(servers.requests, "get", fake_get)
+    row = servers._probe(svcs[0], "secret-cave-token")
+    assert row["status"] == servers.OK
+    assert "Authorization" not in sent["headers"]
+
+
+def test_a_dataset_without_a_lookup_service_adds_no_probe():
+    ds = SimpleNamespace(spec=co.get_spec("hemibrain"), backend_kind="cave")
+    assert servers._lookup_services(ds) == []
+
+
+def test_only_the_cave_door_probes_the_lookup_service():
+    ds = SimpleNamespace(spec=co.get_spec("flywire"), backend_kind="neuprint")
+    assert servers._lookup_services(ds) == []
+
+
+@pytest.mark.parametrize(
+    "service, probed", [(None, False), (servers.SERVICE_NAME, True)]
+)
+def test_waiting_probes_the_lookup_service_only_by_name(monkeypatch, service, probed):
+    # When it is down connecto reads the volume instead, so there is nothing to
+    # wait for - and a hung one would add a probe timeout to every poll.
+    asked = {}
+    table = pd.DataFrame(
+        [
+            {"service": "materialize", "status": servers.OK},
+            {"service": servers.SERVICE_NAME, "status": servers.OK},
+        ]
+    )
+
+    def fake_status(ds, *, _lookup=True):
+        asked["lookup"] = _lookup
+        return table
+
+    monkeypatch.setattr(servers, "server_status", fake_status)
+    servers.wait_until_available("aedes", service=service, verbose=False)
+    assert asked["lookup"] is probed

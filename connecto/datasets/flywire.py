@@ -3,7 +3,14 @@
 from __future__ import annotations
 
 from ..core.registry import register
-from ..core.spec import AnnotationSource, BackendSpec, Cap, DatasetSpec, Publication
+from ..core.spec import (
+    AnnotationSource,
+    BackendSpec,
+    Cap,
+    DatasetSpec,
+    Publication,
+    SupervoxelLookupSource,
+)
 
 __all__ = ["FLYWIRE", "FLYWIRE_PRODUCTION", "FlyWire"]
 
@@ -228,6 +235,16 @@ FLYWIRE = DatasetSpec(
     # the graphene source because it loads without a CAVE login. Note this is only
     # true of a frozen release; see FLYWIRE_PRODUCTION below.
     segmentation_source="precomputed://gs://flywire_v141_m783",
+    # Points to supervoxels in one request, via the transform service at spine. The
+    # public and production stacks share one watershed, so this serves both - and
+    # production inherits it through `evolve`. Its finest scale is "2" counted from
+    # 4x4x40 nm, i.e. 16x16x40 - the graphene volume's own finest level, so the
+    # two agree (2,000 of 2,000 synapse positions). When spine is down, connecto
+    # reads the graphene volume instead.
+    supervoxel_source=SupervoxelLookupSource(
+        urls=("https://services.itanna.io/app/transform-service",),
+        dataset="flywire_190410",
+    ),
     # FlyWire publishes precomputed skeletons, one bucket per materialization. A
     # plain HTTPS bucket - no login, no CAVE client - so *both* doors read it, which
     # is why it lives on the dataset and not on the CAVE backend. The public stack

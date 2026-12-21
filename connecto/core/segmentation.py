@@ -16,6 +16,8 @@ no timeline to be out of date with respect to.
 
 from __future__ import annotations
 
+import logging
+
 import numpy as np
 import pandas as pd
 
@@ -25,6 +27,15 @@ from .namespaces import _Namespace
 from .spec import Cap
 
 __all__ = ["Segmentation"]
+
+logger = logging.getLogger("connecto")
+
+VIA = ("auto", "service", "volume")
+
+
+def _check_via(via: str) -> None:
+    if via not in VIA:
+        raise ValueError(f"`via` must be one of {', '.join(VIA)}; got {via!r}.")
 
 
 class Segmentation(_Namespace):
@@ -45,17 +56,25 @@ class Segmentation(_Namespace):
 
     @requires(Cap.SEGMENTATION)
     def locs_to_segments(
-        self, locs, *, units: str = "nm", version=None, progress: bool = True
+        self,
+        locs,
+        *,
+        units: str = "nm",
+        version=None,
+        via: str = "auto",
+        progress: bool = True,
     ) -> np.ndarray:
         """The segment ID at each xyz location. ``locs`` is Nx3, in nanometres.
 
         On a chunkedgraph dataset this goes via supervoxels, so it honours
-        ``version=`` and answers as of that materialization. On a flat volume there
-        is only one answer - the volume *is* the version - and ``version=`` is
-        therefore refused rather than ignored.
+        ``version=`` and answers as of that materialization. ``via=`` says where the
+        supervoxels are looked up; see :meth:`locs_to_supervoxels`. On a flat volume
+        there is only one answer - the volume *is* the version - and ``version=`` is
+        therefore refused rather than ignored, as is ``via="service"``.
         """
         from . import volume
 
+        _check_via(via)
         ds = self._ds
         if not ds.supports(Cap.CHUNKEDGRAPH):
             if version is not None:
@@ -64,27 +83,56 @@ class Segmentation(_Namespace):
                     f"its segment IDs are immutable, so there is nothing for "
                     f"`version=` to select. Drop the argument."
                 )
+            if via == "service":
+                raise CapabilityError(
+                    f"{ds.label} is read here as a flat volume with no supervoxels, "
+                    f"so there is nothing for a supervoxel lookup service to do. "
+                    f"Drop `via=`."
+                )
             return volume.lookup_points(ds, locs, units=units, progress=progress)
 
-        sv = self.locs_to_supervoxels(locs, units=units, progress=progress)
+        sv = self.locs_to_supervoxels(locs, units=units, via=via, progress=progress)
         return self.supervoxels_to_roots(sv, version=version)
 
     @requires(Cap.SEGMENTATION)
     def neuron_to_segments(
-        self, x, *, units: str = "nm", version=None, progress: bool = True
+        self,
+        x,
+        *,
+        units: str = "nm",
+        version=None,
+        via: str = "auto",
+        progress: bool = True,
     ) -> pd.DataFrame:
-        """Which segments a neuron's nodes fall into. Useful for spotting merges."""
+        """Which segments a neuron's nodes fall into. Useful for spotting merges.
+
+        Every neuron's nodes go in one lookup, not one per neuron: with a lookup
+        service the cost is almost all per request, so a thousand neurons would
+        otherwise be a thousand round trips.
+        """
         import navis
 
-        rows = []
-        for n in navis.NeuronList(x):
-            nodes = n.nodes[["x", "y", "z"]].to_numpy()
-            segs = self.locs_to_segments(
-                nodes, units=units, version=version, progress=progress
-            )
-            for seg, count in pd.Series(segs).value_counts().items():
-                rows.append({"neuron": n.id, "segment": int(seg), "n_nodes": int(count)})
-        return pd.DataFrame(rows)
+        nl = navis.NeuronList(x)
+        if not len(nl):
+            return pd.DataFrame(columns=["neuron", "segment", "n_nodes"])
+        nodes = [n.nodes[["x", "y", "z"]].to_numpy() for n in nl]
+        segs = self.locs_to_segments(
+            np.concatenate(nodes), units=units, version=version, via=via,
+            progress=progress,
+        )
+        # Grouped by position in the list rather than by ID, so neurons come back in
+        # the order given; within each, most nodes first.
+        frame = pd.DataFrame(
+            {
+                "pos": np.repeat(np.arange(len(nl)), [len(a) for a in nodes]),
+                "segment": np.asarray(segs, dtype="int64"),
+            }
+        )
+        counts = frame.groupby("pos")["segment"].value_counts().reset_index(name="n_nodes")
+        # Through a Series so the column gets the dtype pandas infers for the IDs.
+        ids = pd.Series([n.id for n in nl]).to_numpy()
+        counts.insert(0, "neuron", ids[counts.pop("pos").to_numpy()])
+        return counts
 
     @requires(Cap.SEGMENTATION)
     def get_voxels(self, x, *, mip: int = 0) -> np.ndarray:
@@ -115,22 +163,100 @@ class Segmentation(_Namespace):
 
     @requires(Cap.CHUNKEDGRAPH)
     def locs_to_supervoxels(
-        self, locs, *, units: str = "nm", progress: bool = True
+        self,
+        locs,
+        *,
+        units: str = "nm",
+        via: str = "auto",
+        scale: int | None = None,
+        progress: bool = True,
     ) -> np.ndarray:
-        """The supervoxel ID at each xyz location.
+        """The supervoxel ID at each xyz location. 0 where there is no segment.
 
-        Reads the *graph* source, never the spec's display volume. FlyWire's spec
-        points at the flat v783 bucket - excellent for meshes and for neuroglancer,
-        useless here: a flat volume hands back root IDs, and a root ID passed off as
-        a supervoxel is a lie `get_roots` will happily accept, because it is
-        idempotent on roots. It would be right at v783 and quietly wrong everywhere
-        else.
+        Parameters
+        ----------
+        locs :      (N, 3) array-like
+                    x/y/z locations.
+        units :     "nm" | "voxel"
+                    Units of ``locs``. "voxel" means voxels of the supervoxel
+                    volume at its full resolution.
+        via :       "auto" | "service" | "volume"
+                    Where to look the points up. "service" asks the dataset's
+                    supervoxel lookup service, which answers a whole batch in one
+                    request. "volume" reads the volume itself, one request per
+                    storage chunk - for points spread across a brain, tens of times
+                    slower. "auto", the default, uses the service where the dataset
+                    has one and it is up, and the volume otherwise.
+        scale :     int, optional
+                    Service only: which of the service's scales to ask for, numbered
+                    as its ``/info/`` numbers them. Default is the finest it offers,
+                    which for FlyWire and Aedes is the volume's own resolution, so
+                    both routes give the same answer. A coarser scale is faster
+                    still, at the cost of points near a supervoxel boundary.
+        progress :  bool
+                    Show a progress bar when reading the volume.
+
+        Notes
+        -----
+        The volume read always uses the *graph* source, never the spec's display
+        volume. FlyWire's spec points at the flat v783 bucket - excellent for meshes
+        and for neuroglancer, useless here: a flat volume hands back root IDs, and a
+        root ID passed off as a supervoxel is a lie `get_roots` will happily accept,
+        because it is idempotent on roots. It would be right at v783 and quietly
+        wrong everywhere else.
         """
+        from .. import lookup_service
         from . import volume
 
+        _check_via(via)
         ds = self._ds
+        src = ds.spec.supervoxel_source
+
+        if via == "volume" and scale is not None:
+            raise ValueError(
+                "`scale=` picks the lookup service's scale; the volume is always "
+                "read at full resolution. Drop `scale=`, or use via='service'."
+            )
+        if src is None and via == "service":
+            raise CapabilityError(
+                f"{ds.label} has no supervoxel lookup service. Use via='volume' "
+                f"(or the default, via='auto')."
+            )
+        if src is None and scale is not None:
+            raise CapabilityError(
+                f"{ds.label} has no supervoxel lookup service, so there is no "
+                f"service scale for `scale=` to pick. Drop it: the volume is "
+                f"always read at full resolution."
+            )
+
+        # Converted once, for both routes. The graph source is asked for only when
+        # it is needed - for "voxel" units, which are its voxels, or to read it - so
+        # a service lookup in nanometres needs no CAVE client at all.
+        nm = volume.to_nm(
+            ds, locs, units, source=ds._graph_source() if units == "voxel" else None
+        )
+        if not len(nm):
+            return np.array([], dtype="int64")
+
+        if src is not None and via != "volume":
+            ids = lookup_service.lookup_supervoxels(
+                src, nm, scale=scale, required=(via == "service")
+            )
+            if ids is not None:
+                return ids
+            # The service already logged the warning, with its reason. A `scale=`
+            # meant for it does not apply to the volume, and silently answering at
+            # a different resolution than asked would be worse than saying so.
+            if scale is not None:
+                logger.warning(
+                    "Reading %s's volume instead, at full resolution: scale=%s "
+                    "was for the lookup service and is not used.", ds.label, scale,
+                )
+            else:
+                logger.info("Reading %s's volume for supervoxels instead.", ds.label)
+
         return volume.lookup_points(
-            ds, locs, units=units, source=ds._graph_source(), progress=progress
+            ds, nm, units="nm", source=ds._graph_source(), progress=progress
         )
 
     @requires(Cap.CHUNKEDGRAPH)

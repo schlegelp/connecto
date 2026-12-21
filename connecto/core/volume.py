@@ -51,6 +51,7 @@ __all__ = [
     "lookup_points",
     "precomputed_skeleton",
     "segmentation_cutout",
+    "to_nm",
 ]
 
 # A precomputed skeleton arrives canonical and in nanometres. It is *not* backend
@@ -140,13 +141,18 @@ def get_volume(ds, source: str | None = None):
         return _VOLUMES[source]
 
 
-def _to_volume_nm(vol, locs, units: str) -> np.ndarray:
-    """Caller coordinates -> nanometres, in the volume's own frame."""
+def to_nm(ds, locs, units: str, source: str | None = None) -> np.ndarray:
+    """Caller coordinates -> an Nx3 float64 array in nanometres.
+
+    "voxel" means the voxels of the volume at ``source``, so only then is the volume
+    opened; nanometres need nothing from it.
+    """
     locs = np.asarray(locs, dtype="float64").reshape(-1, 3)
     if units == "nm":
         return locs
     if units == "voxel":
-        return locs * np.asarray(vol.mip_resolution(0), dtype="float64")
+        res = get_volume(ds, source).mip_resolution(0)
+        return locs * np.asarray(res, dtype="float64")
     raise ValueError(f"`units` must be 'nm' or 'voxel', got {units!r}.")
 
 
@@ -255,16 +261,20 @@ def lookup_points(
 
     On a graphene source that is a supervoxel; on a flat one it is the segment ID
     itself. The caller knows which volume it asked for, so it knows which it got.
+    A point with a non-finite coordinate is not read and comes back as 0 - the same
+    answer the supervoxel lookup service gives, so the two routes agree.
     """
-    vol = get_volume(ds, source)
-    locs = _to_volume_nm(vol, locs, units)
-    if not len(locs):
-        return np.array([], dtype="int64")
+    locs = to_nm(ds, locs, units, source)
+    out = np.zeros(len(locs), dtype="int64")
+    finite = np.isfinite(locs).all(axis=1)
+    if not finite.any():
+        return out
 
-    loader = GSPointLoader(vol)
-    loader.add_points(locs)
+    loader = GSPointLoader(get_volume(ds, source))
+    loader.add_points(locs[finite])
     _, ids = loader.load_all(max_workers=max_workers, progress=progress)
-    return np.asarray(ids, dtype="int64")
+    out[finite] = np.asarray(ids, dtype="int64")
+    return out
 
 
 def segmentation_cutout(ds, bbox, *, mip: int = 0, units: str = "nm", source: str | None = None):

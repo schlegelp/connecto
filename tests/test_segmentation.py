@@ -17,11 +17,12 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from connecto import lookup_service
 from connecto.core import volume
 from connecto.core.dataset import Dataset
 from connecto.core.segmentation import Segmentation
-from connecto.core.spec import BackendSpec, Cap, DatasetSpec
-from connecto.exceptions import CapabilityError
+from connecto.core.spec import BackendSpec, Cap, DatasetSpec, SupervoxelLookupSource
+from connecto.exceptions import CapabilityError, ConnectoError
 
 FLAT = "precomputed://gs://flyem/seg"
 GRAPHENE = "graphene://https://cave/segmentation/table/x"
@@ -333,3 +334,160 @@ def test_what_level_of_detail_reaches_the_mesh_source(_stub_volumes, source, mes
     ds = _DS(_spec("x", {Cap.SEGMENTATION, Cap.MESHES}, source, mesh_lod=mesh_lod))
     list(volume.fetch_meshes(ds, [1], source=source, progress=False, **call))
     assert volume.get_volume(ds, source).mesh.calls[0][1] == sent
+
+
+# ------------------------------------------------------------ the lookup service
+
+
+SV_SOURCE = SupervoxelLookupSource(urls=("https://svc.example",), dataset="seg")
+
+
+def _service_ds():
+    return _DS(
+        _spec(
+            "flywire",
+            {Cap.SEGMENTATION, Cap.CHUNKEDGRAPH},
+            FLAT,
+            supervoxel_source=SV_SOURCE,
+        ),
+        graph_source=GRAPHENE,
+    )
+
+
+@pytest.fixture
+def service(monkeypatch):
+    """Stand in for the lookup service; `answer=None` plays a service that is down."""
+
+    class S:
+        def __init__(self):
+            self.answer = 7
+            self.calls = []
+
+        def __call__(self, src, nm, *, scale=None, required=False):
+            self.calls.append((src, np.asarray(nm).tolist(), scale, required))
+            if self.answer is None:
+                if required:
+                    raise ConnectoError("down")
+                return None
+            return np.full(len(nm), self.answer, dtype="int64")
+
+    s = S()
+    monkeypatch.setattr(lookup_service, "lookup_supervoxels", s)
+    return s
+
+
+def test_the_service_is_asked_first_and_the_volume_left_alone(_stub_volumes, service):
+    ds = _service_ds()
+    out = Segmentation(ds).locs_to_supervoxels([[800, 800, 800]])
+    assert list(out) == [7]
+    assert service.calls[0][1] == [[800, 800, 800]]
+    assert GRAPHENE not in _stub_volumes or not _stub_volumes[GRAPHENE].reads
+
+
+def test_voxel_units_are_the_volumes_voxels_on_the_service_path_too(service):
+    # The volume is 8 nm; voxel 100 is 800 nm, whatever the service's own voxels are.
+    Segmentation(_service_ds()).locs_to_supervoxels([[100, 100, 100]], units="voxel")
+    assert service.calls[0][1] == [[800, 800, 800]]
+
+
+def test_a_down_service_falls_back_to_the_volume(_stub_volumes, service):
+    service.answer = None
+    out = Segmentation(_service_ds()).locs_to_supervoxels(
+        [[800, 800, 800]], progress=False
+    )
+    assert list(out) == [42]
+    assert _stub_volumes[GRAPHENE].reads
+
+
+def test_via_service_does_not_fall_back(service):
+    service.answer = None
+    with pytest.raises(ConnectoError):
+        Segmentation(_service_ds()).locs_to_supervoxels([[800, 800, 800]], via="service")
+    assert service.calls[0][3] is True
+
+
+def test_via_volume_skips_the_service(_stub_volumes, service):
+    out = Segmentation(_service_ds()).locs_to_supervoxels(
+        [[800, 800, 800]], via="volume", progress=False
+    )
+    assert list(out) == [42]
+    assert not service.calls
+
+
+def test_via_service_without_a_service_is_refused(service):
+    with pytest.raises(CapabilityError, match="no supervoxel lookup service"):
+        Segmentation(_graph_ds()).locs_to_supervoxels([[800, 800, 800]], via="service")
+
+
+def test_a_scale_with_via_volume_is_refused():
+    with pytest.raises(ValueError, match="full resolution"):
+        Segmentation(_service_ds()).locs_to_supervoxels(
+            [[800, 800, 800]], via="volume", scale=2
+        )
+
+
+@pytest.mark.parametrize("make_ds", [_service_ds, _flat_ds])
+def test_a_nonsense_via_is_refused(make_ds):
+    with pytest.raises(ValueError, match="`via`"):
+        Segmentation(make_ds()).locs_to_segments([[800, 800, 800]], via="spine")
+
+
+def test_a_service_lookup_in_nm_never_touches_the_graph_source(service, monkeypatch):
+    # The graph source is what needs a CAVE client. A lookup the service answers,
+    # in nanometres, has no use for it.
+    ds = _service_ds()
+
+    def boom():
+        raise AssertionError("graph source asked for")
+
+    monkeypatch.setattr(ds, "_graph_source", boom)
+    assert list(Segmentation(ds).locs_to_supervoxels([[800, 800, 800]])) == [7]
+
+
+def test_locs_to_segments_uses_the_service_then_the_graph(service):
+    ds = _service_ds()
+    out = Segmentation(ds).locs_to_segments([[800, 800, 800]])
+    assert list(out) == [999]
+    assert ds.cg_calls[0][1] == [7]
+
+
+def test_via_service_on_a_flat_volume_is_refused():
+    with pytest.raises(CapabilityError, match="no supervoxels"):
+        Segmentation(_flat_ds()).locs_to_segments([[800, 800, 800]], via="service")
+
+
+
+def test_a_scale_without_a_service_is_refused():
+    with pytest.raises(CapabilityError, match="`scale=`"):
+        Segmentation(_graph_ds()).locs_to_supervoxels([[800, 800, 800]], scale=2)
+
+
+def test_a_scale_that_cannot_be_honoured_is_reported(service, caplog):
+    service.answer = None  # down: auto falls back to the volume
+    with caplog.at_level("WARNING", logger="connecto"):
+        Segmentation(_service_ds()).locs_to_supervoxels(
+            [[800, 800, 800]], scale=3, progress=False
+        )
+    assert any("scale=3" in r.message for r in caplog.records)
+
+
+def test_no_points_need_no_volume_and_no_graph(service, monkeypatch):
+    ds = _service_ds()
+
+    def boom():
+        raise AssertionError("graph source asked for")
+
+    monkeypatch.setattr(ds, "_graph_source", boom)
+    for via in ("auto", "service", "volume"):
+        out = Segmentation(ds).locs_to_supervoxels(np.empty((0, 3)), via=via)
+        assert out.dtype == np.int64 and len(out) == 0
+    assert not service.calls
+
+
+def test_the_volume_route_gives_non_finite_points_zero_too(_stub_volumes):
+    out = Segmentation(_graph_ds()).locs_to_supervoxels(
+        [[800, 800, 800], [np.nan, 800, 800]], progress=False
+    )
+    assert list(out) == [42, 0]
+    # Only the finite point was read.
+    assert len(_stub_volumes[GRAPHENE].reads) == 1
