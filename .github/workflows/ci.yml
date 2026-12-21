@@ -25,6 +25,12 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
+          # Pinned, like the test matrix. Unpinned, uv takes the newest Python the
+          # runner has, and once that became 3.14 the dev extra stopped installing:
+          # the locked rpds-py (via cloud-volume -> jsonschema) has no 3.14 wheel and
+          # its source build refuses an interpreter newer than PyO3 supports. Keep
+          # this at the newest version the test matrix covers.
+          python-version: "3.13"
 
       # Lint only. `ruff format --check` is deliberately *not* here: the codebase
       # is not currently formatter-clean, so it would fail on every run. Run
