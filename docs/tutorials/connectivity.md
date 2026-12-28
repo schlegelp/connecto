@@ -281,7 +281,7 @@ synapses each. `edges.attrs["connecto"]["partners"]` says what you have.
 - All of the male CNS is 152 million edges, or 3 GB in memory. `min_weight=3` brings it
   down to 23 million.
 - With the cache switched off (`CONNECTO_NO_CACHE`), the file is downloaded for every call.
-- Files have no neuropils, so `by_roi=` and `rois=` need the server.
+- `by_roi=`, `rois=` and `extra=` need the server.
 
 ## Caching
 

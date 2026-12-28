@@ -364,3 +364,14 @@ def test_two_writers_do_not_get_in_each_others_way(tmp_path):
         a.write_text("same")
         b.write_text("same")
     assert path.read_text() == "same" and list(tmp_path.iterdir()) == [path]
+
+
+def test_superseding_leaves_what_others_are_writing(cache_root):
+    a = _cache.CacheEntry("ds", "v1", "annotations_x", "table", token=1)
+    b = _cache.CacheEntry("ds", "v1", "annotations_x", "table", token=2)
+    df = pd.DataFrame({"id": [1]})
+    with _cache.replacing(a.path) as part:
+        df.to_feather(part)
+        b.write(df)
+        b.supersede()
+    assert a.exists() and b.exists()

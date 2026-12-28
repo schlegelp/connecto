@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from urllib.parse import urlparse
 
 import pandas as pd
 import requests
@@ -40,7 +41,8 @@ def fetch_github_tsv(source, ds, version) -> pd.DataFrame:
     url = source.location.format(version=version)
     # The table is what gets cached, not the file
     with TemporaryDirectory() as folder:
-        path = cache.download(url, Path(folder) / "table")
+        # By its own name, which says whether it is compressed
+        path = cache.download(url, Path(folder) / Path(urlparse(url).path).name)
         df = pd.read_csv(path, sep="," if ".csv" in url else "\t", low_memory=False)
 
     if source.id_column in df.columns:

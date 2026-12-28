@@ -107,15 +107,61 @@ def test_neurons_that_a_file_does_not_cover(dataset):
 
 def test_what_cannot_be_asked_of_a_file(dataset):
     ds, downloads = dataset()
-    for kwargs in ({"by_roi": True}, {"rois": ["MB"]}):
-        with pytest.raises(co.CapabilityError, match="neuropils"):
+    for kwargs in ({"by_roi": True}, {"rois": np.array(["MB", "AL"])}, {"extra": True}):
+        with pytest.raises(co.CapabilityError, match='need `via="server"`'):
             ds.connectivity.edges(via="file", **kwargs)
     with pytest.raises(ValueError, match="which neurons"):
         ds.connectivity.edges()
     with pytest.raises(ValueError, match="`via`"):
         ds.connectivity.edges(1, via="disk")
-    assert ds.connectivity.edges([], via="file").empty  # a type nobody has, say
+    empty = ds.connectivity.edges([], via="file")  # a type nobody has, say
+    assert as_dict(empty) == {} and empty.attrs["connecto"]["partners"] == "all"
     assert not downloads
+    assert as_dict(ds.connectivity.edges(via="file", rois=None)) == WANT  # no filter
+
+
+@pytest.mark.parametrize("kind", ["feather", "archive"])
+def test_nothing_is_left_behind_without_the_cache(dataset, kind, monkeypatch):
+    ds, downloads = dataset(kind)
+    monkeypatch.setenv("CONNECTO_NO_CACHE", "1")
+    assert as_dict(ds.connectivity.edges(via="file")) == WANT
+    assert _cache.size() == 0
+
+
+def test_the_result_can_be_changed(dataset):
+    ds, _ = dataset()
+    edges = ds.connectivity.edges(via="file")
+    edges.loc[0, "weight"] = 9
+    edges["weight"] += 1
+    assert edges.loc[0, "weight"] == 10
+
+
+def test_a_download_that_breaks_off_is_not_kept(tmp_path, monkeypatch):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    response = SimpleNamespace(
+        status_code=200, headers={"Content-Length": "10"}, raise_for_status=lambda: None,
+        iter_content=lambda chunk_size: [b"12345"],
+    )
+    monkeypatch.setattr(_cache.requests, "get", lambda *a, **k: nullcontext(response))
+    with pytest.raises(co.ConnectoServerError, match="example.org"):
+        _cache.download("https://files.example.org/edges", tmp_path / "edges")
+    assert not list(tmp_path.iterdir())
+
+
+def test_compressed_annotation_files(monkeypatch):
+    import gzip
+
+    from connecto.sources import github_tsv
+
+    def download(url, to):
+        to.write_bytes(gzip.compress(b"root_id,type\n1,A\n"))
+        return to
+
+    monkeypatch.setattr(github_tsv.cache, "download", download)
+    src = co.AnnotationSource("public", "github_tsv", "https://x/annotations.csv.gz")
+    assert github_tsv.fetch_github_tsv(src, None, "v1")["type"].tolist() == ["A"]
 
 
 def test_without_a_file_it_says_where_there_is_one():

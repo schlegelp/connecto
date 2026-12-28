@@ -308,8 +308,8 @@ class Connectivity(_Namespace):
             mcns.connectivity.edges(via="file", min_weight=5)
 
         Weights are those of the server, but most files leave out partners that are mere
-        fragments. ``.attrs["connecto"]["partners"]`` says what a file covers. Files have
-        no neuropils, so ``by_roi`` and ``rois`` need the server.
+        fragments. ``.attrs["connecto"]["partners"]`` says what a file covers. ``by_roi``,
+        ``rois`` and ``extra`` need the server.
         """
         ds = self._ds
         if via not in ("server", "file"):
@@ -318,25 +318,25 @@ class Connectivity(_Namespace):
             raise ValueError("One of `upstream` or `downstream` must be True.")
         v = ds._resolve_version_arg(version)
         if via == "file":
-            if by_roi or rois is not UNSET:
+            if by_roi or extra or not (rois is UNSET or rois is None):
                 raise CapabilityError(
-                    "`by_roi` and `rois` need `via=\"server\"`: files have no neuropils."
+                    "`by_roi`, `rois` and `extra` need `via=\"server\"`: files are only read "
+                    "for how many synapses connect two neurons."
                 )
-        elif x is None:
+            return read_edges(
+                ds, v, None if x is None else ds.ids(x, version=version),
+                upstream=upstream, downstream=downstream,
+                min_weight=min_weight, autapses=autapses,
+            )
+        if x is None:
             raise ValueError(
                 "Say which neurons, or pass `via=\"file\"` to get the edges of all."
             )
-        ids = None if x is None else ds.ids(x, version=version)
-        if ids is not None and not len(ids):
+        ids = ds.ids(x, version=version)
+        if not len(ids):
             return schemas.normalize_edges(
                 pd.DataFrame(columns=["pre", "post", "weight"]), ds,
                 colmap={}, version=v, extra=extra,
-            )
-
-        if via == "file":
-            return read_edges(
-                ds, v, ids, upstream=upstream, downstream=downstream,
-                min_weight=min_weight, autapses=autapses,
             )
 
         by_roi = ds._resolve_opt("by_roi", by_roi if by_roi else UNSET,

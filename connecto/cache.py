@@ -106,7 +106,8 @@ class CacheEntry:
         d, prefix = self._family
         keep = {self.path.name, self._pickle.name}
         for f in d.glob(f"{prefix}*"):
-            if f.name not in keep:
+            # A `.part` is being written by somebody else right now
+            if f.name not in keep and f.suffix != ".part":
                 f.unlink(missing_ok=True)
 
     def _hit(self) -> Path | None:
@@ -145,6 +146,8 @@ class CacheEntry:
             with replacing(self.path) as part:
                 df.to_feather(part)
             self._pickle.unlink(missing_ok=True)  # one canonical copy per key
+        except OSError:
+            pass  # no room, or not allowed to. A pickle would fare no better
         except Exception:
             # Feather can't hold this frame - an object column of mixed type, say.
             # Fall back to pickle rather than never caching it (which just silently
@@ -197,6 +200,12 @@ def download(url: str, to: Path, *, verbose: bool = True, size: str = "") -> Pat
         with replacing(to) as part, open(part, "wb") as f:  # text mode would corrupt it
             for chunk in r.iter_content(chunk_size=1 << 20):
                 f.write(chunk)
+            # urllib3 1.x does not mind a connection that closes early
+            size = r.headers.get("Content-Length")
+            if size and "Content-Encoding" not in r.headers and f.tell() != int(size):
+                raise requests.ConnectionError(
+                    f"got {f.tell():,} of {int(size):,} bytes of {url}"
+                )
 
     if verbose:
         print("Done.")

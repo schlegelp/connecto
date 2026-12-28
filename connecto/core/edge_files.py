@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import tarfile
 import warnings
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -28,19 +29,22 @@ def read_edges(
 ) -> pd.DataFrame:
     """``pre, post, weight`` of all neurons, or of ``ids``."""
     file = _find(ds, version)
-    path = _fetch(ds, version, file)
-    edges = _read(path, file, ids, upstream, downstream, min_weight, autapses)
-
-    if ids is not None and file.partners:
-        sides = [c for c, on in (("pre", downstream), ("post", upstream)) if on]
-        found = np.concatenate([edges[c].unique() for c in sides])
-        missing = len(np.setdiff1d(ids, found))
-        if missing:
-            warnings.warn(
-                f"{missing:,} of {len(ids):,} neurons have no such edges in the file. It "
-                f"only covers {file.partners}.",
-                stacklevel=4,
-            )
+    if ids is not None and not len(ids):  # not worth a download
+        columns = ("pre", "post", "weight")
+        edges = pd.DataFrame({c: pd.Series(dtype=schemas.EDGE_DTYPES[c]) for c in columns})
+    else:
+        with _local(ds, version, file) as path:
+            edges = _read(path, file, ids, upstream, downstream, min_weight, autapses)
+        if ids is not None and file.partners:
+            sides = [c for c, on in (("pre", downstream), ("post", upstream)) if on]
+            found = np.concatenate([edges[c].unique() for c in sides])
+            missing = len(np.setdiff1d(ids, found))
+            if missing:
+                warnings.warn(
+                    f"{missing:,} of {len(ids):,} neurons have no such edges in the file. "
+                    f"It only covers {file.partners}.",
+                    stacklevel=4,
+                )
     out = schemas.stamp(edges, ds, query="edges", version=version)
     out.attrs["connecto"] |= {"source": file.url, "partners": file.partners or "all"}
     return out
@@ -67,28 +71,38 @@ def _find(ds, version) -> EdgeFile:
     )
 
 
-def _fetch(ds, version, file: EdgeFile) -> Path:
-    """The local copy, as a Feather file with one row per connection."""
+@contextmanager
+def _local(ds, version, file: EdgeFile):
+    """The path of a Feather file with one row per connection.
+
+    From the cache, or gone after use if that is switched off.
+    """
     entry = cache.CacheEntry(ds.name, version, "edge_file", file.url)
     if entry.exists():
-        return entry.path
-    if not (file.member or file.split):
-        return cache.download(file.url, entry.path, size=file.size)
+        yield entry.path
+        return
 
-    # Work it out once and keep only the result
-    with TemporaryDirectory(dir=entry.path.parent) as folder:
-        raw = cache.download(file.url, Path(folder) / "edges", size=file.size)
-        if file.member:
-            with tarfile.open(raw) as tar:
-                df = pd.read_csv(tar.extractfile(file.member), usecols=list(file.columns))
-        else:
-            df = pd.read_feather(raw, columns=list(file.columns))
+    with TemporaryDirectory(dir=entry.path.parent if cache.enabled() else None) as folder:
+        path = entry.path if cache.enabled() else Path(folder) / "table"
+        if not (file.member or file.split):
+            cache.download(file.url, path, size=file.size)
+        else:  # work it out once and keep only the result
+            raw = cache.download(file.url, Path(folder) / "raw", size=file.size)
+            with cache.replacing(path) as part:
+                _convert(raw, file).to_feather(part)
+        yield path
+
+
+def _convert(raw: Path, file: EdgeFile) -> pd.DataFrame:
+    if file.member:
+        with tarfile.open(raw) as tar:
+            df = pd.read_csv(tar.extractfile(file.member), usecols=list(file.columns))
+    else:
+        df = pd.read_feather(raw, columns=list(file.columns))
     if file.split:
         pre, post, weight = file.columns
         df = df.groupby([pre, post], as_index=False, sort=False)[weight].sum()
-    with cache.replacing(entry.path) as part:
-        df.to_feather(part)
-    return entry.path
+    return df
 
 
 def _read(path, file, ids, upstream, downstream, min_weight, autapses) -> pd.DataFrame:
@@ -114,4 +128,7 @@ def _read(path, file, ids, upstream, downstream, min_weight, autapses) -> pd.Dat
         },
         filter=keep,
     )
+    if table["pre"].num_chunks < 2:
+        # So small that the frame would share its memory, which is read-only
+        return table.to_pandas().copy()
     return table.to_pandas(split_blocks=True, self_destruct=True)
