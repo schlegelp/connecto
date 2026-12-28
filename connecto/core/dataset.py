@@ -68,18 +68,17 @@ def _elsewhere(ds, caps) -> str:
     spec = getattr(ds, "spec", None)
     if spec is None:  # a stub, or a dataset built without a spec
         return ""
-    caps = list(caps)
-    others = [
-        b.kind
-        for b in spec.backends
-        if b.kind != ds.backend_kind
-        and all(c in spec.capabilities_for(b.kind) for c in caps)
-    ]
-    if others:
-        return f" The {others[0]} backend does: {how_to_build(spec, backend=others[0])}."
-    for name, variant in spec.variants.items():
-        if all(variant.backends_with(c) for c in caps):
-            return f" With its {name!r} synapses it does: {how_to_build(variant)}."
+    caps = set(caps)
+    for s in (spec, *spec.variants.values()):
+        for b in s.backends:
+            if s is spec and b.kind == ds.backend_kind:
+                continue
+            if caps <= s.capabilities_for(b.kind):
+                who = (
+                    f"The {b.kind} backend does" if s is spec
+                    else f"With its {s.synapses!r} synapses it does"
+                )
+                return f" {who}: {how_to_build(s, backend=b.kind)}."
     return ""
 
 

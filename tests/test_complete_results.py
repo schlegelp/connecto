@@ -220,7 +220,7 @@ def test_edges_are_complete():
             pass
 
     ds = DS()
-    version = SimpleNamespace(is_live=False, value=1)
+    version = co.Version(1, "cave")
 
     edges = ds._fetch_edges(ids, None, version, by_roi=False, min_weight=1, rois=None)
     want = table.groupby(["pre_pt_root_id", "post_pt_root_id"]).size()

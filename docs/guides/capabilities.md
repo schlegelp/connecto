@@ -171,7 +171,8 @@ this page, reproduced exactly, inside the library written to prevent it. It now 
 ```
 CapabilityError: FlyWire (FAFB) public release (neuprint) does not support
 `transmitters` (no nt_per_synapse). Drop the argument, or use a dataset that has it.
-With its 'buhmann' synapses it does: cn.get_dataset("flywire", synapses="buhmann").
+With its 'buhmann' synapses it does:
+cn.get_dataset("flywire", synapses="buhmann", backend="cave").
 ```
 
 Note the last sentence. A refusal that names what *would* have worked, here another set of

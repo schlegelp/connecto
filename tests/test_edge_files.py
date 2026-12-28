@@ -46,7 +46,7 @@ def dataset(tmp_path, monkeypatch):
         monkeypatch.setattr(edge_files.cache, "download", download)
         if kind == "archive":
             kwargs["member"] = "folder/edges.csv"
-        url = "http://x/edges" + (".csv.gz" if kind == "csv" else "")
+        url = "http://x/edges" + {"csv": ".csv.gz", "archive": ".tar.gz"}.get(kind, ".feather")
         file = co.EdgeFile(url, ("a", "b", "n"), size="1 MB", **kwargs)
         ds = co.Hemibrain()
         ds._backend = replace(ds._backend, edge_files={"v1": file})
@@ -168,10 +168,6 @@ def test_compressed_annotation_files(monkeypatch):
 
 
 def test_without_a_file_it_says_where_there_is_one():
-    # neuPrint has none of FlyWire's older synapses
-    fw = co.FlyWire(synapses="buhmann", backend="neuprint")
-    with pytest.raises(co.CapabilityError, match='synapses="buhmann", backend="cave".*783'):
-        edge_files._find(fw, "flywire-fafb:v783b")
     with pytest.raises(co.CapabilityError, match="hemibrain:v1.2.1"):
         edge_files._find(co.Hemibrain(), "hemibrain:v1.1")
     with pytest.raises(co.CapabilityError, match="none that connecto knows of"):

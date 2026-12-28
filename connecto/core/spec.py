@@ -206,6 +206,10 @@ class EdgeFile:
     member: str = ""  # path of the CSV file in the archive
     split: bool = False  # has a row for each neuropil of a connection
 
+    @property
+    def is_feather(self) -> bool:
+        return self.url.endswith(".feather")
+
 
 @dataclass(frozen=True)
 class BackendSpec:

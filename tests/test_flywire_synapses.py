@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-from types import SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -57,7 +56,7 @@ def test_the_two_are_told_apart():
 def test_what_only_the_older_ones_have(release, backend, option):
     """neuPrint gives every synapse a score of 0, so filtering by it left nothing."""
     fw = _offline(co.FlyWire(release, backend=backend))
-    call = f'cn.get_dataset("{fw.name}", synapses="buhmann")'
+    call = f'cn.get_dataset("{fw.name}", synapses="buhmann", backend="cave")'
     with pytest.raises(co.CapabilityError, match=re.escape(call)):
         fw.connectivity.synapses(1, **option)
 
@@ -88,8 +87,10 @@ def cave(monkeypatch):
         def get_tables(self, version):
             return ["synapses_nt_v1"]
 
-    client = SimpleNamespace(materialize=Materialize())
-    monkeypatch.setattr(type(fw), "client", type("C", (), vars(client))())
+    class Client:
+        materialize = Materialize()
+
+    monkeypatch.setattr(type(fw), "client", Client())
     return fw
 
 
@@ -102,12 +103,30 @@ def test_versions_without_the_synapses(cave):
 
 def test_live_synapses_have_no_neuropils(cave):
     """A view only exists for versions, and only the view has the neuropils."""
-    live = SimpleNamespace(is_live=True, value="live")
+    live = co.Version("live", "cave")
     assert cave._synapse_source(live) == ("synapses_v3", False)
     for option in ({"rois": ["LH_R"]}, {"by_roi": True}):
         kwargs = {"by_roi": False, "rois": None, "min_weight": 1} | option
         with pytest.raises(co.CapabilityError, match="no neuropils"):
             cave._fetch_edges([1], None, live, **kwargs)
+
+
+@pytest.mark.parametrize("option", [{"rois": ["LH_R"]}, {"by_roi": True}])
+def test_a_table_without_neuropils(option):
+    """Production has the older synapses only as a table, which does not have them."""
+    fw = _offline(co.FlyWire("production", synapses="buhmann"))
+    with pytest.raises(co.CapabilityError, match=str(Cap.ROI_CONN)):
+        fw.connectivity.edges(1, **option)
+
+
+def test_neuropils_are_never_ignored(monkeypatch):
+    fw = co.FlyWire(backend="cave")
+    monkeypatch.setattr(type(fw), "_synapse_source", lambda self, version: ("table", False))
+    monkeypatch.setattr(
+        type(fw), "_query", lambda self, name, **k: pd.DataFrame({"pre_pt_root_id": [1]})
+    )
+    with pytest.raises(co.CapabilityError, match="'table' have no neuropils"):
+        fw._fetch_synapses([1], None, co.Version(783, "cave"), rois=["LH_R"])
 
 
 @pytest.mark.parametrize("synapses", ["princeton", "buhmann"])

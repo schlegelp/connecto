@@ -225,8 +225,8 @@ class CAVEDataset(Dataset):
     def _synapse_source(self, version) -> tuple[str, bool]:
         """(name, is_view) of the table/view holding synapses."""
         b = self._backend
-        if version.is_live and b.live_synapse_table:
-            return b.live_synapse_table, False
+        if version.is_live and b.synapse_table:  # views exist only for versions
+            return b.live_synapse_table or b.synapse_table, False
         if name := b.synapse_table:
             # Curated views come with neuropils, and some are the only way to a table
             if name in _list(self.client, "views", version):
@@ -326,7 +326,9 @@ class CAVEDataset(Dataset):
                 )
             df = df[df[score] >= min_score]
 
-        if rois is not None and "neuropil" in df.columns:
+        if rois is not None:
+            if "neuropil" not in df.columns:
+                raise CapabilityError(f"{self.label}: its synapses {name!r} have no neuropils.")
             df = df[df["neuropil"].isin(np.atleast_1d(rois))]
 
         if transmitters:
@@ -427,7 +429,7 @@ class CAVEDataset(Dataset):
 
 
 @functools.cache
-def _names(client, kind: str, version) -> frozenset:
+def _list(client, kind: str, version) -> frozenset:
     """Which materialized views or tables a version has. Cached per client.
 
     An uncached HTTP GET, and it is asked on every synapse query - once by
@@ -437,10 +439,6 @@ def _names(client, kind: str, version) -> frozenset:
     """
     try:
         ask = getattr(client.materialize, f"get_{kind}")
-        return frozenset(ask(version=version))
+        return frozenset(ask(version=None if version.is_live else int(version.value)))
     except Exception:
         return frozenset()
-
-
-def _list(client, kind: str, version) -> frozenset:
-    return _names(client, kind, None if version.is_live else int(version.value))

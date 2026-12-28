@@ -370,6 +370,7 @@ FLYWIRE = FLYWIRE.evolve(variants={"buhmann": _buhmann(
 
 FLYWIRE_PRODUCTION = FLYWIRE_PRODUCTION.evolve(variants={"buhmann": _buhmann(
     FLYWIRE_PRODUCTION, synapse_table="synapses_nt_v1", live_synapse_table=None,
+    missing_capabilities={Cap.ROI_CONN},  # only the public view has neuropils
 )})
 
 register(FLYWIRE)
