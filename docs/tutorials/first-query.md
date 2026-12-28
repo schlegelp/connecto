@@ -95,7 +95,7 @@ edges.attrs["connecto"]
  'version': '783',
  'version_timestamp': datetime.datetime(2023, 9, 30, 5, 10, 1, tzinfo=timezone.utc),
  'query': 'edges',
- 'synapses': 'valid_synapses_nt_np_v6',
+ 'synapses': 'buhmann',
  'fetched': datetime.datetime(2026, 7, 13, 13, 14, 13, tzinfo=timezone.utc),
  'raw_columns': ['pre_pt_root_id', 'post_pt_root_id', 'n_syn', 'gaba', 'ach', 'glut',
                  'oct', 'ser', 'da', 'connection_score', 'cleft_score', ...],

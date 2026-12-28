@@ -184,8 +184,8 @@ and CAVE (`flywire_fafb_public`, versions `630` and `783`).
     ```
 
     Do not mix the two: of the connections with five or more synapses in the newer set, a
-    third has fewer in the older one. `edges.attrs["connecto"]["synapses"]` names the table
-    in CAVE that was read.
+    third has fewer in the older one. `edges.attrs["connecto"]["synapses"]` says which one
+    a table is from. By name, it is `cn.get_dataset("flywire", synapses="buhmann")`.
 
     In CAVE's public datastack the newer ones only exist as a view,
     `synapses_v3_neuropil_v6_merge_view`. The tables there and the edge view
@@ -281,7 +281,7 @@ move under you and `version="auto"` earns its keep.
   datastack. Without it you get a 403, which connecto reports as a permission problem
   rather than a bad token.
 - Its synapse table calls the confidence score `score`, not `cleft_score`. That is a
-  column name, not a capability — `min_score=` works exactly as it does on FlyWire.
+  column name, not a capability — `min_score=` works as on any other dataset with scores.
 - Annotations are **long-format tags**: one row per (neuron, tag), with the category in
   `tag2` and the value in `tag`. connecto pivots it wide, so each category
   (`hemilineage`, `soma segment`, `publication`, …) becomes a column.

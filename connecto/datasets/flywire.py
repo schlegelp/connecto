@@ -83,9 +83,9 @@ _FIELDS = {
 # FlyWire already speaks left/right/center. "na" is not a side.
 _SIDES = {"left": "left", "right": "right", "center": "center"}
 
-# Per-synapse transmitter probabilities, as FlyWire's synapse tables spell them.
-# The same six columns on the public view (`valid_synapses_nt_np_v6`) and on the
-# production table (`synapses_nt_v1`) it is built from, so both backends share them.
+# Per-synapse transmitter probabilities, as the tables of FlyWire's older synapses spell
+# them. The same six columns on the public view (`valid_synapses_nt_np_v6`) and on the
+# production table (`synapses_nt_v1`) it is built from.
 #
 # Six, and there is no histamine - even though FlyWire has plenty of histaminergic
 # photoreceptors. The classifier has six classes, so the honest thing is six columns
@@ -153,15 +153,7 @@ _ANNOTATIONS = (
 #
 # "Buhmann" (2019, `synapses_nt_v1`) is what the publications of 2024 are based on. It has
 # fewer synapses, but it alone has a score and transmitters for each of them.
-_PRINCETON_VIEW = "synapses_v3_neuropil_v6_merge_view"
 _ONLY_BUHMANN = {Cap.SYNAPSE_SCORES, Cap.NT_PER_SYNAPSE}
-_HINTS = {
-    cap: "Only the older synapses have it: cn.FlyWire({}synapses=\"buhmann\")."
-    for cap in _ONLY_BUHMANN
-} | {
-    Cap.SYNAPSES: "Before 783 there are only the older synapses: "
-    "cn.FlyWire({}synapses=\"buhmann\").",
-}
 
 _PRINCETON_FILE = EdgeFile(
     "https://storage.googleapis.com/flywire-data/codex/data/fafb/783/"
@@ -193,8 +185,7 @@ FLYWIRE = DatasetSpec(
     description=(
         "The whole brain of an adult female Drosophila at synapse resolution, "
         "proofread by the FlyWire community from the FAFB serial-section TEM volume. "
-        "The v783 public release has 139,255 neurons and ~50M synapses, with "
-        "comprehensive hierarchical annotations."
+        "The v783 public release has 139,255 neurons, with comprehensive hierarchical annotations."
     ),
     publications=_PUBS,
     links=_LINKS,
@@ -237,7 +228,7 @@ FLYWIRE = DatasetSpec(
             "cave",
             "flywire_fafb_public",
             default_version=783,
-            synapse_table=_PRINCETON_VIEW,
+            synapse_table="synapses_v3_neuropil_v6_merge_view",
             nucleus_table="nuclei_v1",
             proofreading_table="proofread_neurons",
             edge_files={"783": _PRINCETON_FILE},
@@ -278,7 +269,7 @@ FLYWIRE = DatasetSpec(
     viewer_dialect="seunglab",
     # No Cap.LIVE: the public release is a frozen snapshot.
     capabilities=frozenset(_CAPS),
-    hints={cap: hint.format("") for cap, hint in _HINTS.items()},
+    synapses="princeton",
     example_ids=(720575940604407468, 720575940623543881),  # two DA1_lPN @ mat 783
 )
 
@@ -300,8 +291,8 @@ FLYWIRE_PRODUCTION = FLYWIRE.evolve(
             "cave",
             "flywire_fafb_production",
             default_version="latest",
-            # The table and not the view, which cannot be queried live
-            synapse_table="synapses_v3",
+            synapse_table="synapses_v3_neuropil_v6_merge_view",
+            live_synapse_table="synapses_v3",
             nucleus_table="nuclei_v1",
             proofreading_table="proofreading_status_public_v1",
         ),
@@ -319,7 +310,6 @@ FLYWIRE_PRODUCTION = FLYWIRE.evolve(
     # Production is live and editable, and unlike the public stack it does have an
     # L2 cache.
     capabilities=frozenset(_CAPS | {Cap.LIVE, Cap.L2CACHE}),
-    hints={cap: hint.format('"production", ') for cap, hint in _HINTS.items()},
     # Same two FlyTable tables, but keyed on the *live* `root_id`: production root IDs
     # are the current ones, so `root_783` (a frozen-release column) would be wrong
     # here in exactly the way it is right for the public release. The public GitHub
@@ -333,74 +323,57 @@ FLYWIRE_PRODUCTION = FLYWIRE.evolve(
     example_ids=(),
 )
 
-# The same datasets with the older synapses. Not registered: they are not datasets of
-# their own, and share a name and with it the cache of everything but the edges.
-#
-# neuPrint stays a door for annotations and the like, but it has no such synapses.
-_NEUPRINT_WITHOUT_SYNAPSES = replace(
-    FLYWIRE.backend("neuprint"),
-    missing_capabilities={
-        Cap.VOXELS, Cap.CONNECTIVITY, Cap.SYNAPSES, Cap.ROI_CONN, *_ONLY_BUHMANN,
+
+
+def _buhmann(spec: DatasetSpec, **cave) -> DatasetSpec:
+    """The same dataset with its older synapses, given what differs in CAVE.
+
+    neuPrint stays a door for annotations and the like, but has none of them.
+    """
+    backends = [
+        replace(spec.backend("cave"), nt_columns=_NT_COLUMNS, **cave),
+        *(
+            replace(
+                b, edge_files={},
+                missing_capabilities=b.missing_capabilities
+                | {Cap.CONNECTIVITY, Cap.SYNAPSES, Cap.ROI_CONN, *_ONLY_BUHMANN},
+            )
+            for b in spec.backends if b.kind == "neuprint"
+        ),
+    ]
+    return spec.evolve(
+        label=f"{spec.label}, Buhmann synapses",
+        synapses="buhmann",
+        backends=tuple(backends),
+        capabilities=spec.capabilities | _ONLY_BUHMANN,
+    )
+
+
+FLYWIRE = FLYWIRE.evolve(variants={"buhmann": _buhmann(
+    FLYWIRE,
+    # The *filtered* view, not the raw synapses_nt_v1 table: it is already cleft-score
+    # filtered and neuropil-annotated.
+    synapse_table="valid_synapses_nt_np_v6",
+    # Pre-aggregated edges. Orders of magnitude cheaper than pulling every synapse and
+    # grouping.
+    edge_view="valid_connection_v2",
+    edge_files={
+        "783": EdgeFile(
+            "https://zenodo.org/records/10676866/files/proofread_connections_783.feather",
+            ("pre_pt_root_id", "post_pt_root_id", "syn_count"),
+            partners="proofread neurons",
+            size="850 MB",
+            split=True,
+        )
     },
-    edge_files={},
-)
+)})
 
-FLYWIRE_BUHMANN = FLYWIRE.evolve(
-    label=f"{FLYWIRE.label}, Buhmann synapses",
-    backends=(
-        BackendSpec(
-            "cave",
-            "flywire_fafb_public",
-            default_version=783,
-            # The *filtered* view, not the raw synapses_nt_v1 table: it is already
-            # cleft-score filtered and neuropil-annotated.
-            synapse_table="valid_synapses_nt_np_v6",
-            # Pre-aggregated edges. Orders of magnitude cheaper than pulling every
-            # synapse and grouping.
-            edge_view="valid_connection_v2",
-            edge_files={
-                "783": EdgeFile(
-                    "https://zenodo.org/records/10676866/files/"
-                    "proofread_connections_783.feather",
-                    ("pre_pt_root_id", "post_pt_root_id", "syn_count"),
-                    partners="proofread neurons",
-                    size="850 MB",
-                    split=True,
-                )
-            },
-            nucleus_table="nuclei_v1",
-            proofreading_table="proofread_neurons",
-            nt_columns=_NT_COLUMNS,
-        ),
-        _NEUPRINT_WITHOUT_SYNAPSES,
-    ),
-    capabilities=FLYWIRE.capabilities | _ONLY_BUHMANN,
-    hints={},
-)
-
-FLYWIRE_PRODUCTION_BUHMANN = FLYWIRE_PRODUCTION.evolve(
-    label=f"{FLYWIRE_PRODUCTION.label}, Buhmann synapses",
-    backends=(
-        replace(
-            FLYWIRE_PRODUCTION.backend("cave"),
-            synapse_table="synapses_nt_v1",
-            nt_columns=_NT_COLUMNS,
-        ),
-    ),
-    capabilities=FLYWIRE_PRODUCTION.capabilities | _ONLY_BUHMANN,
-    hints={},
-)
+FLYWIRE_PRODUCTION = FLYWIRE_PRODUCTION.evolve(variants={"buhmann": _buhmann(
+    FLYWIRE_PRODUCTION, synapse_table="synapses_nt_v1", live_synapse_table=None,
+)})
 
 register(FLYWIRE)
 register(FLYWIRE_PRODUCTION)
-
-
-_SPECS = {
-    ("public", "princeton"): FLYWIRE,
-    ("public", "buhmann"): FLYWIRE_BUHMANN,
-    ("production", "princeton"): FLYWIRE_PRODUCTION,
-    ("production", "buhmann"): FLYWIRE_PRODUCTION_BUHMANN,
-}
 
 
 def FlyWire(release: str = "public", *, synapses: str = "princeton", **kwargs):
@@ -420,8 +393,7 @@ def FlyWire(release: str = "public", *, synapses: str = "princeton", **kwargs):
     """
     from ..backends import build
 
-    if release not in ("public", "production"):
+    spec = {"public": FLYWIRE, "production": FLYWIRE_PRODUCTION}.get(release)
+    if spec is None:
         raise ValueError(f"`release` must be 'public' or 'production', got {release!r}.")
-    if synapses not in ("princeton", "buhmann"):
-        raise ValueError(f"`synapses` must be 'princeton' or 'buhmann', got {synapses!r}.")
-    return build(_SPECS[release, synapses], **kwargs)
+    return build(spec, synapses=synapses, **kwargs)

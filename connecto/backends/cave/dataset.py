@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 
 from ...core import schemas
-from ...core.dataset import Dataset, namespace
+from ...core.dataset import Dataset, how_to_build, namespace
 from ...core.namespaces import (
     Annotations,
     Connectivity,
@@ -224,16 +224,20 @@ class CAVEDataset(Dataset):
 
     def _synapse_source(self, version) -> tuple[str, bool]:
         """(name, is_view) of the table/view holding synapses."""
-        name = self._backend.synapse_table
-        if name:
+        b = self._backend
+        if version.is_live and b.live_synapse_table:
+            return b.live_synapse_table, False
+        if name := b.synapse_table:
             # Curated views come with neuropils, and some are the only way to a table
-            if name in _list_views(self.client, version):
+            if name in _list(self.client, "views", version):
                 return name, True
-            tables = _list_tables(self.client, version)
+            tables = _list(self.client, "tables", version)
             if tables and name not in tables:
+                calls = [how_to_build(v) for v in self.spec.variants.values()]
+                hint = f" There may be others: {', '.join(calls)}." if calls else ""
                 raise CapabilityError(
-                    f"{self.label}: there is no {name!r} at version {version}. "
-                    f"{self.spec.hints.get(Cap.SYNAPSES, '')}".rstrip()
+                    f"{self.label}: its synapses {name!r} do not exist at version "
+                    f"{version}.{hint}"
                 )
             return name, False
         table = self.client.materialize.synapse_table
@@ -259,7 +263,7 @@ class CAVEDataset(Dataset):
 
         # Fast path: a pre-aggregated edge view (FlyWire's valid_connection_v2).
         # Orders of magnitude cheaper than pulling every synapse and grouping.
-        if b.edge_view and not by_roi:
+        if b.edge_view and not by_roi and rois is None:
             df = self._query(
                 b.edge_view,
                 is_view=True,
@@ -273,7 +277,8 @@ class CAVEDataset(Dataset):
         # General path: aggregate synapses.
         syn = self._fetch_synapses(
             pre, post, version, min_score=None, transmitters=False, rois=rois,
-            columns=["pre_pt_root_id", "post_pt_root_id"] + (["neuropil"] if by_roi else []),
+            columns=["pre_pt_root_id", "post_pt_root_id"]
+            + (["neuropil"] if by_roi or rois is not None else []),
         )
         group = ["pre_pt_root_id", "post_pt_root_id"] + (["neuropil"] if by_roi else [])
         group = [g for g in group if g in syn.columns]
@@ -287,6 +292,12 @@ class CAVEDataset(Dataset):
         self, pre, post, version, *, min_score=None, transmitters=False, rois=None, columns=None
     ) -> pd.DataFrame:
         name, is_view = self._synapse_source(version)
+        if name == self._backend.live_synapse_table and (
+            rois is not None or "neuropil" in (columns or ())
+        ):
+            raise CapabilityError(
+                f"{self.label}: live synapses have no neuropils. Pin a version to get them."
+            )
 
         filters = {}
         if pre is not None:
@@ -338,7 +349,7 @@ class CAVEDataset(Dataset):
 
         nt = self._query(
             b.nt_table,
-            is_view=b.nt_table in _list_views(self.client, version),
+            is_view=b.nt_table in _list(self.client, "views", version),
             row_id=_NT_TABLE_COLMAP["id"],
             filter_in_dict=filters or None,
             select_columns=list(_NT_TABLE_COLMAP.values()),
@@ -426,14 +437,10 @@ def _names(client, kind: str, version) -> frozenset:
     """
     try:
         ask = getattr(client.materialize, f"get_{kind}")
-        return frozenset(ask() if version is None else ask(version=version))
+        return frozenset(ask(version=version))
     except Exception:
         return frozenset()
 
 
-def _list_views(client, version) -> frozenset:
-    return _names(client, "views", None if version.is_live else int(version.value))
-
-
-def _list_tables(client, version) -> frozenset:
-    return _names(client, "tables", None if version.is_live else int(version.value))
+def _list(client, kind: str, version) -> frozenset:
+    return _names(client, kind, None if version.is_live else int(version.value))

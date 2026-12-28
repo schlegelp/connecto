@@ -30,8 +30,14 @@ from connecto.core.spec import Cap
 pytestmark = pytest.mark.network
 
 # Every (dataset, backend) pair that has declared example neurons to test against.
+# FlyWire's older synapses, too: only they have scores and transmitters.
 TESTABLE = [
-    (s, b.kind) for s in REGISTRY.values() if s.example_ids for b in s.backends
+    (s, b.kind)
+    for registered in REGISTRY.values()
+    for s in (registered, *registered.variants.values())
+    if s.example_ids
+    for b in s.backends
+    if Cap.CONNECTIVITY in s.capabilities_for(b.kind)
 ]
 
 
@@ -41,7 +47,7 @@ def _build(spec, backend=None):
     return build(spec, backend=backend)
 
 
-@pytest.fixture(scope="module", params=TESTABLE, ids=lambda p: f"{p[0].name}-{p[1]}")
+@pytest.fixture(scope="module", params=TESTABLE, ids=lambda p: "-".join(filter(None, (p[0].name, p[1], p[0].synapses))))
 def ds(request):
     spec, backend = request.param
     return _build(spec, backend=backend)

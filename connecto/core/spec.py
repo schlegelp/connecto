@@ -181,8 +181,8 @@ BACKEND_LIMITS: Mapping[str, frozenset[Cap]] = {
             # soon as the code was written. It is a per-*dataset* fact: banc, manc
             # and male-cns carry `ntGabaProb` & co. on their Synapse nodes and now
             # declare it; hemibrain and fish2 have no such properties, and FlyWire's
-            # mirror carries them on Neuron nodes but not Synapse ones - so that one
-            # says so on its own BackendSpec. See `BackendSpec.nt_columns`.
+            # mirror carries them on Neuron nodes but not Synapse ones. See
+            # `BackendSpec.nt_columns`.
         }
     ),
 }
@@ -259,6 +259,8 @@ class BackendSpec:
 
     # --- CAVE table wiring. None means "probe at runtime".
     synapse_table: str | None = None
+    # ...for live queries, if `synapse_table` is a view, which only exists for versions
+    live_synapse_table: str | None = None
     edge_view: str | None = None  # pre-aggregated edges; much faster than synapses
     nucleus_table: str | None = None
     proofreading_table: str | None = None
@@ -615,9 +617,11 @@ class DatasetSpec:
 
     capabilities: frozenset[Cap] = frozenset()
 
-    # Capability -> where to go for it, if that is neither another dataset nor another
-    # backend. Added to the error when somebody asks for it.
-    hints: Mapping[Cap, str] = field(default_factory=dict)
+    # The name of the synapses that this counts, if the dataset has more than one set
+    # of them, and the same dataset with each of the others. FlyWire does. Variants
+    # share the name and are not registered, as only their synapses differ.
+    synapses: str = ""
+    variants: Mapping[str, DatasetSpec] = field(default_factory=dict)
 
     # A couple of IDs known to exist. Exists purely so the conformance suite can
     # run the same assertions against every registered dataset.
@@ -727,6 +731,18 @@ class DatasetSpec:
         available = ", ".join(s.name for s in self.annotation_sources)
         raise ValueError(
             f"{self.label} has no annotation source {name!r}. Available: {available}."
+        )
+
+    def with_synapses(self, name: str | None) -> DatasetSpec:
+        """This dataset with another of its sets of synapses. None for the default."""
+        if name in (None, self.synapses):
+            return self
+        if name in self.variants:
+            return self.variants[name]
+        have = [repr(n) for n in (self.synapses, *self.variants) if n]
+        raise ValueError(
+            f"{self.label} has no synapses called {name!r}. "
+            + (f"Choose from {', '.join(have)}." if have else "It only has one set of them.")
         )
 
     def evolve(self, **changes) -> DatasetSpec:

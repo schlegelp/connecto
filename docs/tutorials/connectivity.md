@@ -211,7 +211,8 @@ way out:
 
 ```
 CapabilityError: FlyWire (FAFB) public release (neuprint) does not support
-nt_per_synapse. ... Only the older synapses have it: cn.FlyWire(synapses="buhmann").
+nt_per_synapse. ... With its 'buhmann' synapses it does:
+cn.get_dataset("flywire", synapses="buhmann").
 ```
 
 ### Two doors, two model runs

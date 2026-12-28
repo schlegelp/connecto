@@ -27,8 +27,11 @@ def _neuprint():
 BACKENDS = {"cave": _cave, "neuprint": _neuprint}
 
 
-def build(spec: DatasetSpec, *, backend: str | None = None, **kwargs):
+def build(
+    spec: DatasetSpec, *, backend: str | None = None, synapses: str | None = None, **kwargs
+):
     """Instantiate the right Dataset subclass for a spec."""
+    spec = spec.with_synapses(synapses)
     b = spec.backend(backend)
     cls = BACKENDS[b.kind]()
     return cls(spec, backend=b.kind, **kwargs)

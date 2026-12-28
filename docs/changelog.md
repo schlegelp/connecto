@@ -22,7 +22,7 @@ positions in some annotations were wrong. See *Changed* and *Fixed*.
   authors publish. It is downloaded once. For hemibrain, the male CNS (v0.9, v1.0 and
   v1.0.1) and FlyWire (783). Works for some neurons, too.
 - `FlyWire(synapses="buhmann")`, for the older synapses.
-- `edges.attrs["connecto"]["synapses"]` names the table in CAVE that was read.
+- `edges.attrs["connecto"]["synapses"]` says which of FlyWire's synapses were counted.
 - `EdgeFile` and `BackendSpec.edge_files`, to declare such a file for a dataset, and
   `AnnotationSource.position_units`.
 - `Hemibrain(annotations="github")`, the annotations published with FlyWire's: cell classes,
@@ -50,6 +50,10 @@ positions in some annotations were wrong. See *Changed* and *Fixed*.
   were in voxels, although positions are in nanometres unless you ask otherwise. For FlyWire
   they are now 4, 4 and 40 times larger, for MANC 8 times and for fish2 15 to 16 times.
   `somas.get()` was right.
+- `connectivity.edges(rois=...)` through CAVE ignored the neuropils unless `by_roi=True`, and
+  returned the connections of all.
+- `edges(by_roi=True)` on `FlyWire("production")` failed. It works for pinned versions now,
+  and says that live queries have no neuropils.
 - If a source cannot be asked whether annotations have changed, the copy in the cache is
   used, with a warning. It used to be ignored, and the query failed.
 - A download that fails is no longer blamed on the dataset's own server.

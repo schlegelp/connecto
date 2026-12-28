@@ -212,7 +212,9 @@ def test_edges_are_complete():
 
     class DS(CAVEDataset):
         client = Client()
-        _backend = SimpleNamespace(edge_view=None, synapse_table="syn")
+        _backend = SimpleNamespace(
+            edge_view=None, synapse_table="syn", live_synapse_table=None
+        )
 
         def __init__(self):
             pass

@@ -45,6 +45,18 @@ class _Unset:
 UNSET = _Unset()
 
 
+def how_to_build(spec, **options) -> str:
+    """The call that gives a handle on ``spec``, to be put into an error message.
+
+    A variant shares its name with the default, so it has to be named, too. Following
+    the advice would otherwise change the synapses without a word.
+    """
+    if spec.synapses and not spec.variants:
+        options = {"synapses": spec.synapses, **options}
+    args = "".join(f', {k}="{v}"' for k, v in options.items() if v)
+    return f'cn.get_dataset("{spec.name}"{args})'
+
+
 def _elsewhere(ds, caps) -> str:
     """"The cave backend does" - when that is true, and nothing when it isn't.
 
@@ -63,14 +75,12 @@ def _elsewhere(ds, caps) -> str:
         if b.kind != ds.backend_kind
         and all(c in spec.capabilities_for(b.kind) for c in caps)
     ]
-    if not others:
-        hints = [spec.hints[c] for c in caps if c in spec.hints]
-        return " " + " ".join(dict.fromkeys(hints)) if hints else ""
-    kind = others[0]
-    return (
-        f" The {kind} backend does: "
-        f'cn.get_dataset("{spec.name}", backend="{kind}").'
-    )
+    if others:
+        return f" The {others[0]} backend does: {how_to_build(spec, backend=others[0])}."
+    for name, variant in spec.variants.items():
+        if all(variant.backends_with(c) for c in caps):
+            return f" With its {name!r} synapses it does: {how_to_build(variant)}."
+    return ""
 
 
 def capability_error(ds, caps, *, what: str | None = None) -> CapabilityError:
@@ -319,12 +329,12 @@ class Dataset(ABC):
     def __eq__(self, other):
         if not isinstance(other, Dataset):
             return NotImplemented
-        return (self.name, self.backend_kind, self.version) == (
-            other.name, other.backend_kind, other.version,
+        return (self.name, self.spec.synapses, self.backend_kind, self.version) == (
+            other.name, other.spec.synapses, other.backend_kind, other.version,
         )
 
     def __hash__(self):
-        return hash((self.name, self.backend_kind, str(self.version)))
+        return hash((self.name, self.spec.synapses, self.backend_kind, str(self.version)))
 
     # ------------------------------------------------------------------ versions
 

@@ -19,6 +19,7 @@ import pandas as pd
 from .. import cache
 from ..exceptions import CapabilityError
 from . import schemas
+from .dataset import how_to_build
 from .spec import EdgeFile
 
 __all__ = ["read_edges"]
@@ -33,7 +34,7 @@ def read_edges(
         columns = ("pre", "post", "weight")
         edges = pd.DataFrame({c: pd.Series(dtype=schemas.EDGE_DTYPES[c]) for c in columns})
     else:
-        with _local(ds, version, file) as path:
+        with _local(ds, file) as path:
             edges = _read(path, file, ids, upstream, downstream, min_weight, autapses)
         if ids is not None and file.partners:
             sides = [c for c, on in (("pre", downstream), ("post", upstream)) if on]
@@ -61,8 +62,8 @@ def _find(ds, version) -> EdgeFile:
     elif have:
         kind, versions = next(iter(have.items()))
         hint = (
-            f'There is one that matches the {kind} backend: cn.get_dataset("{ds.name}", '
-            f'backend="{kind}"), for {versions}.'
+            f"There is one that matches the {kind} backend: "
+            f"{how_to_build(ds.spec, backend=kind)}, for {versions}."
         )
     else:
         hint = "Its authors publish none that connecto knows of."
@@ -72,19 +73,20 @@ def _find(ds, version) -> EdgeFile:
 
 
 @contextmanager
-def _local(ds, version, file: EdgeFile):
+def _local(ds, file: EdgeFile):
     """The path of a Feather file with one row per connection.
 
     From the cache, or gone after use if that is switched off.
     """
-    entry = cache.CacheEntry(ds.name, version, "edge_file", file.url)
+    # Not by version, as two backends can call the same one by different names
+    entry = cache.CacheEntry(ds.name, "edge_files", "edge_file", file.url)
     if entry.exists():
         yield entry.path
         return
 
     with TemporaryDirectory(dir=entry.path.parent if cache.enabled() else None) as folder:
         path = entry.path if cache.enabled() else Path(folder) / "table"
-        if not (file.member or file.split or file.url.endswith(".gz")):
+        if not (file.member or file.split or file.url.endswith(".csv.gz")):
             cache.download(file.url, path, size=file.size)
         else:  # work it out once and keep only the result
             raw = cache.download(file.url, Path(folder) / "raw", size=file.size)

@@ -33,6 +33,8 @@ def dataset(tmp_path, monkeypatch):
             downloads.append(url)
             if kind == "feather":
                 raw.to_feather(path)
+            elif kind == "csv":
+                raw.to_csv(path, index=False, compression="gzip")
             else:
                 text = raw.to_csv(index=False).encode()
                 with tarfile.open(path, "w:gz") as tar:
@@ -42,9 +44,10 @@ def dataset(tmp_path, monkeypatch):
             return path
 
         monkeypatch.setattr(edge_files.cache, "download", download)
-        if kind != "feather":
+        if kind == "archive":
             kwargs["member"] = "folder/edges.csv"
-        file = co.EdgeFile("http://x/edges", ("a", "b", "n"), size="1 MB", **kwargs)
+        url = "http://x/edges" + (".csv.gz" if kind == "csv" else "")
+        file = co.EdgeFile(url, ("a", "b", "n"), size="1 MB", **kwargs)
         ds = co.Hemibrain()
         ds._backend = replace(ds._backend, edge_files={"v1": file})
         ds._resolve_version_arg = lambda version: "v1"
@@ -60,7 +63,7 @@ def as_dict(edges):
     return dict(zip(zip(edges["pre"], edges["post"]), edges["weight"]))
 
 
-@pytest.mark.parametrize("kind", ["feather", "archive"])
+@pytest.mark.parametrize("kind", ["feather", "csv", "archive"])
 def test_all_edges(dataset, kind):
     ds, downloads = dataset(kind)
     edges = ds.connectivity.edges(via="file")
@@ -83,19 +86,6 @@ def test_edges_of_some_neurons(dataset):
     assert edges(2, upstream=False) == {(2, 1)}
     assert edges(2, downstream=False) == {(1, 2), (4, 2)}
     assert edges([3, 4]) == {(1, 3), (4, 2)}
-
-
-def test_gzipped_csv(dataset, monkeypatch):
-    ds, _ = dataset()
-
-    def download(url, path, *, size=""):
-        RAW.to_csv(path, index=False, compression="gzip")
-        return path
-
-    monkeypatch.setattr(edge_files.cache, "download", download)
-    file = replace(ds._backend.edge_files["v1"], url="http://x/edges.csv.gz")
-    ds._backend = replace(ds._backend, edge_files={"v1": file})
-    assert as_dict(ds.connectivity.edges(via="file")) == WANT
 
 
 def test_connections_split_by_neuropil_are_summed(dataset):
@@ -180,7 +170,7 @@ def test_compressed_annotation_files(monkeypatch):
 def test_without_a_file_it_says_where_there_is_one():
     # neuPrint has none of FlyWire's older synapses
     fw = co.FlyWire(synapses="buhmann", backend="neuprint")
-    with pytest.raises(co.CapabilityError, match='backend="cave".*783'):
+    with pytest.raises(co.CapabilityError, match='synapses="buhmann", backend="cave".*783'):
         edge_files._find(fw, "flywire-fafb:v783b")
     with pytest.raises(co.CapabilityError, match="hemibrain:v1.2.1"):
         edge_files._find(co.Hemibrain(), "hemibrain:v1.1")

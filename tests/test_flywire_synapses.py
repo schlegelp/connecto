@@ -2,84 +2,126 @@
 
 from __future__ import annotations
 
+import re
 from types import SimpleNamespace
 
+import pandas as pd
 import pytest
 
 import connecto as co
 from connecto.core.spec import Cap
+
+OLD = 'cn.get_dataset("flywire", synapses="buhmann"'
+
+
+def _offline(ds):
+    ds._resolve_version_arg = lambda version: "v1"
+    ds.ids = lambda x, version=None: [1]
+    return ds
 
 
 def test_both_backends_use_the_same_synapses_by_default():
     """neuPrint has the newer ones, and so does the view in the public datastack."""
     assert co.FlyWire(backend="cave")._backend.synapse_table.startswith("synapses_v3")
     assert co.FlyWire("production")._backend.synapse_table.startswith("synapses_v3")
-    files = {
+    urls = {
         next(iter(co.FlyWire(backend=b)._backend.edge_files.values())).url
         for b in ("neuprint", "cave")
     }
-    assert len(files) == 1 and "princeton" in files.pop()
+    assert len(urls) == 1 and "princeton" in urls.pop()
 
 
-@pytest.mark.parametrize("release", ["public", "production"])
-def test_the_older_synapses(release):
-    fw = co.FlyWire(release, synapses="buhmann")
-    assert fw.backend_kind == "cave" and "Buhmann" in fw.label
-    assert "_nt_" in fw._backend.synapse_table
-    assert fw.supports(Cap.NT_PER_SYNAPSE) and fw.supports(Cap.SYNAPSE_SCORES)
+@pytest.mark.parametrize("name", ["flywire", "flywire-production"])
+def test_the_older_synapses(name):
+    new, old = co.get_dataset(name), co.get_dataset(name, synapses="buhmann")
+    assert old.backend_kind == "cave" and "Buhmann" in old.label
+    assert "_nt_" in old._backend.synapse_table
+    assert old.supports(Cap.NT_PER_SYNAPSE) and old.supports(Cap.SYNAPSE_SCORES)
     # The same dataset otherwise, down to the cache
-    assert fw.name == co.FlyWire(release).name
-    assert fw.spec.annotation_sources == co.FlyWire(release).spec.annotation_sources
+    assert old.name == new.name
+    assert old.spec.annotation_sources == new.spec.annotation_sources
 
 
-def test_cached_edges_of_the_two_are_told_apart():
+def test_the_two_are_told_apart():
     new, old = co.FlyWire(backend="cave"), co.FlyWire(synapses="buhmann")
+    for ds in (new, old):
+        ds._resolved_version = co.Version(783, "cave")
+    assert new != old and len({new, old}) == 2
     assert new._edge_cache_revision != old._edge_cache_revision
 
 
-@pytest.mark.parametrize("backend", ["neuprint", "cave"])
 @pytest.mark.parametrize("option", [{"transmitters": True}, {"min_score": 50}])
-def test_what_only_the_older_ones_have(backend, option):
+@pytest.mark.parametrize("release, backend", [
+    ("public", "neuprint"), ("public", "cave"), ("production", "cave"),
+])
+def test_what_only_the_older_ones_have(release, backend, option):
     """neuPrint gives every synapse a score of 0, so filtering by it left nothing."""
-    fw = co.FlyWire(backend=backend)
-    fw._resolve_version_arg = lambda version: "v1"
-    fw.ids = lambda x, version=None: [1]
-    with pytest.raises(co.CapabilityError, match='FlyWire\\(synapses="buhmann"\\)'):
+    fw = _offline(co.FlyWire(release, backend=backend))
+    call = f'cn.get_dataset("{fw.name}", synapses="buhmann")'
+    with pytest.raises(co.CapabilityError, match=re.escape(call)):
         fw.connectivity.synapses(1, **option)
 
 
-def test_the_hint_for_production_stays_in_production():
-    fw = co.FlyWire("production")
-    fw._resolve_version_arg = lambda version: "v1"
-    fw.ids = lambda x, version=None: [1]
-    with pytest.raises(co.CapabilityError, match='"production", synapses="buhmann"'):
-        fw.connectivity.synapses(1, transmitters=True)
-
-
-def test_neuprint_has_none_of_the_older_ones():
-    fw = co.FlyWire(synapses="buhmann", backend="neuprint")
-    with pytest.raises(co.CapabilityError, match="cave backend does|no `connectivity`"):
+def test_advice_does_not_change_the_synapses():
+    """`get_dataset("flywire", backend="cave")` would give the newer ones."""
+    fw = _offline(co.FlyWire(synapses="buhmann", backend="neuprint"))
+    with pytest.raises(co.CapabilityError, match=re.escape(f'{OLD}, backend="cave")')):
         fw.connectivity.edges(1)
 
 
 def test_wrong_name():
-    with pytest.raises(ValueError, match="'princeton' or 'buhmann'"):
+    with pytest.raises(ValueError, match="'princeton', 'buhmann'"):
         co.FlyWire(synapses="v3")
+    with pytest.raises(ValueError, match="only has one set"):
+        co.get_dataset("hemibrain", synapses="buhmann")
 
 
-def test_versions_without_the_synapses():
+@pytest.fixture
+def cave(monkeypatch):
+    """FlyWire through a server that has the newer synapses only at 783."""
+    fw = co.FlyWire("production")
+
+    class Materialize:
+        def get_views(self, version):
+            return [fw._backend.synapse_table] if version == 783 else []
+
+        def get_tables(self, version):
+            return ["synapses_nt_v1"]
+
+    client = SimpleNamespace(materialize=Materialize())
+    monkeypatch.setattr(type(fw), "client", type("C", (), vars(client))())
+    return fw
+
+
+def test_versions_without_the_synapses(cave):
     """The public release has a version 630, from before the newer ones."""
-    fw = co.FlyWire(backend="cave")
+    assert cave._synapse_source(co.Version(783, "cave")) == (cave._backend.synapse_table, True)
+    with pytest.raises(co.CapabilityError, match='version 630.*synapses="buhmann"'):
+        cave._synapse_source(co.Version(630, "cave"))
 
-    class Client:
-        class materialize:
-            get_views = staticmethod(lambda version: ["valid_connection_v2"])
-            get_tables = staticmethod(lambda version: ["synapses_nt_v1"])
 
-    class Handle(type(fw)):
-        client = Client()
+def test_live_synapses_have_no_neuropils(cave):
+    """A view only exists for versions, and only the view has the neuropils."""
+    live = SimpleNamespace(is_live=True, value="live")
+    assert cave._synapse_source(live) == ("synapses_v3", False)
+    for option in ({"rois": ["LH_R"]}, {"by_roi": True}):
+        kwargs = {"by_roi": False, "rois": None, "min_weight": 1} | option
+        with pytest.raises(co.CapabilityError, match="no neuropils"):
+            cave._fetch_edges([1], None, live, **kwargs)
 
-    fw.__class__ = Handle
-    version = SimpleNamespace(is_live=False, value=630, __str__=lambda self: "630")
-    with pytest.raises(co.CapabilityError, match="only the older synapses"):
-        fw._synapse_source(version)
+
+@pytest.mark.parametrize("synapses", ["princeton", "buhmann"])
+def test_edges_in_some_neuropils(synapses, monkeypatch):
+    """They used to be ignored, which gave the edges in all of them."""
+    fw = co.FlyWire(backend="cave", synapses=synapses)
+    table = pd.DataFrame({
+        "pre_pt_root_id": 1, "post_pt_root_id": [2, 2, 3], "neuropil": ["LH_R", "AL_R", "AL_R"],
+    })
+    monkeypatch.setattr(type(fw), "_synapse_source", lambda self, version: ("view", True))
+    monkeypatch.setattr(
+        type(fw), "_query", lambda self, name, *, select_columns, **k: table[select_columns]
+    )
+    edges = fw._fetch_edges(
+        [1], None, co.Version(783, "cave"), by_roi=False, min_weight=1, rois=["LH_R"]
+    )
+    assert edges[["post_pt_root_id", "n_syn"]].to_numpy().tolist() == [[2, 1]]
