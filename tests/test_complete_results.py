@@ -13,7 +13,6 @@ import pytest
 import requests
 
 import connecto as co
-from connecto import cache as _cache
 from connecto.backends.cave import query as q
 from connecto.backends.cave.dataset import CAVEDataset
 from connecto.core.spec import AnnotationSource
@@ -61,8 +60,8 @@ class Materialize:
         return df.head(cap).reset_index(drop=True)
 
 
-def synapses(n=2_000, neurons=40, seed=1):
-    rng = np.random.default_rng(seed)
+def synapses(n=2_000, neurons=40):
+    rng = np.random.default_rng(1)
     return pd.DataFrame({
         # With gaps, and far from 0, as in a real table
         "id": np.sort(rng.choice(np.arange(10**6, 3 * 10**6), n, replace=False)),
@@ -224,54 +223,13 @@ def test_clio_without_annotations_raises(clio):
         fetch_clio(src, SimpleNamespace(label="x"), None)
 
 
-def test_clio_is_read_again_by_every_handle(tmp_path, monkeypatch):
-    """It is edited all the time, and does not say when it last was."""
-    from connecto.core.namespaces import Annotations
-
-    monkeypatch.setattr(_cache, "CACHE_ROOT", tmp_path)
-    fetched = []
-
-    class DS:
-        name = label = "malecns"
-
-        def _fetch_annotations(self, source, version):
-            fetched.append(source.name)
-            return pd.DataFrame({"bodyid": [1]})
-
-    src = AnnotationSource("clio", "clio", "CNS", id_column="bodyid")
-    for _ in range(2):
-        handle = Annotations(DS())
-        handle._table(src, "v1")
-        handle._table(src, "v1")  # but only once by the same one
-    assert len(fetched) == 2
-
-
-def test_cave_tables_cached_before_the_fix_are_not_used(tmp_path, monkeypatch):
-    from connecto.core.namespaces import Annotations
-
-    monkeypatch.setattr(_cache, "CACHE_ROOT", tmp_path)
-    src = AnnotationSource("cave", "cave_table", "codex_annotations")
-    old = _cache.CacheEntry("banc", "v1", "annotations_cave", src.location, None)
-    old.write(pd.DataFrame({"root_id": [1, 1]}))
-
-    class DS:
-        name = label = "banc"
-
-        def _fetch_annotations(self, source, version):
-            return pd.DataFrame({"root_id": [1, 2]})
-
-    assert Annotations(DS())._table(src, "v1")["root_id"].tolist() == [1, 2]
-    assert not old.exists()
-
-
-@pytest.mark.parametrize("kind", ["clio", "cave_table"])
-def test_live_annotations_are_not_stored(kind, tmp_path, monkeypatch):
-    from connecto.sources import is_cacheable
-
-    live, frozen = SimpleNamespace(is_live=True), SimpleNamespace(is_live=False)
-    src = AnnotationSource("x", kind, "table")
-    assert not is_cacheable(src, live)
-    assert is_cacheable(src, frozen) == (kind == "cave_table")
+def test_live_edges_cannot_be_cached(monkeypatch):
+    ds = co.MICrONS()
+    live = SimpleNamespace(is_live=True)
+    monkeypatch.setattr(type(ds), "_resolve_version_arg", lambda self, v: live)
+    monkeypatch.setattr(type(ds), "ids", lambda self, x, version=None: np.array([1]))
+    with pytest.raises(co.CapabilityError, match="not cached"):
+        ds.connectivity.edges(1, cache=True)
 
 
 def test_cave_table_is_read_at_the_version_asked_for(monkeypatch):

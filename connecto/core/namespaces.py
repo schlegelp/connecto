@@ -301,7 +301,12 @@ class Connectivity(_Namespace):
         rois = ds._resolve_opt("rois", rois, Cap.ROI_CONN, default=None)
 
         entry = None
-        if cache and not v.is_live:  # which would be out of date the next time
+        if cache and v.is_live:
+            raise CapabilityError(
+                "Live edges can change at any time, so they are not cached. Drop "
+                "`cache=True`, or pin a version."
+            )
+        if cache:
             entry = _cache.CacheEntry(
                 ds.name, v, "edges",
                 ids.tobytes(), upstream, downstream, by_roi, rois, min_weight,

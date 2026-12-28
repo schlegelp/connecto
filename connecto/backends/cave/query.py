@@ -84,42 +84,37 @@ def query(mat, name: str, *, is_view: bool = False, filter_in_dict=None, **kwarg
     def with_ids(ids):
         return {**filters, longest: ids} if longest else None
 
-    def split(ids):
-        if len(ids) < 2:
-            return _by_row_id(mat, name, is_view, filter_in_dict=with_ids(ids), **kwargs)
-        logger.info("%s: too many rows for %s IDs, asking in parts", name, len(ids))
-        return _split(ids)
-
     return _in_parts(
-        filters[longest] if longest else [],
+        [filters.get(longest, [])],
         ask=lambda ids: _ask(mat, name, is_view, filter_in_dict=with_ids(ids), **kwargs),
-        split=split,
+        ask_single=lambda ids: _by_row_id(
+            mat, name, is_view, filter_in_dict=with_ids(ids), **kwargs
+        ),
     )
 
 
-def _in_parts(whole, *, ask, split) -> pd.DataFrame:
-    """Ask for ``whole``, and for smaller parts of it wherever that is cut short.
+def _in_parts(todo: list, *, ask, ask_single) -> pd.DataFrame:
+    """Ask for every part in ``todo``, and for parts of those that are cut short.
 
-    ``split`` returns a list of parts, or a frame if it got hold of the rows itself.
+    ``ask_single`` gets the rows of a part that cannot be split any further.
     """
-    todo, frames = [whole], []
+    todo, frames = list(todo), []
     cap = rows = asked = 0
     while todo:
         part = todo.pop(0)
-        # Going by the parts so far, is this one too large as well? Then do not wait
-        # for a result only to throw it away.
-        if not (rows and rows / asked * len(part) >= cap > 0):
+        # Ask, unless the parts so far say that this one is too large as well. Then
+        # there is no point in waiting for a result only to throw it away.
+        if not rows or rows / asked * len(part) < cap:
             df, limited = ask(part)
             if not limited:
                 frames.append(df)
                 rows, asked = rows + len(df), asked + len(part)
                 continue
             cap = len(df)
-        pieces = split(part)
-        if isinstance(pieces, pd.DataFrame):
-            frames.append(pieces)
+        if len(part) < 2:
+            frames.append(ask_single(part))
         else:
-            todo = pieces + todo
+            todo = _split(part) + todo
 
     # Empty ones have no dtypes to speak of, and would turn IDs into floats.
     frames = [f for f in frames if len(f)] or frames[:1]
@@ -133,6 +128,7 @@ def _split(ids) -> list:
 
 def _by_row_id(mat, name, is_view, **kwargs) -> pd.DataFrame:
     """All rows, fetched as ranges of the ``id`` column."""
+    logger.info("%s: too many rows, asking by row ID", name)
     try:
         end = _end_of_ids(mat, name, is_view, **kwargs)
     except (ValueError, requests.HTTPError) as e:
@@ -145,23 +141,20 @@ def _by_row_id(mat, name, is_view, **kwargs) -> pd.DataFrame:
             f"not be split by row ID either: {e}"
         ) from e
 
-    def split(ids):
-        if len(ids) < 2:
-            raise IncompleteResultError(
-                f"CAVE does not return all rows of {name!r} with ID {ids[0]}."
-            )
-        return _split(ids)
+    def give_up(ids):
+        raise IncompleteResultError(
+            f"CAVE does not return all rows of {name!r} with ID {ids[0]}."
+        )
 
-    logger.info("%s: too many rows, asking by row ID", name)
     return _in_parts(
-        range(end),
+        _split(range(end)),  # not all at once, which has just been cut short
         ask=lambda ids: _ask(
             mat, name, is_view,
             filter_greater_equal_dict={"id": ids.start},
             filter_less_dict={"id": ids.stop},
             **kwargs,
         ),
-        split=split,
+        ask_single=give_up,
     )
 
 

@@ -19,10 +19,7 @@ __all__ = ["fetch_cave_table"]
 
 
 def fetch_cave_table(source, ds, version) -> pd.DataFrame:
-    # This borrows a whole CAVE *handle*, not just a client, so the version it reads at
-    # is resolved by the same rules a first-class CAVE handle uses - rather than the
-    # "newest materialization" this used to guess at, which was a third spelling of a
-    # decision `CAVEDataset._resolve_version` already owns.
+    # A whole CAVE handle, not just a client, so that it resolves its own version.
     from . import borrow
 
     cave = borrow(ds, "cave")
