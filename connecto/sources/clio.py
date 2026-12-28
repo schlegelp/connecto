@@ -10,6 +10,7 @@ import pandas as pd
 
 from ..auth import get_token
 from ..exceptions import IncompleteResultError, MissingDependencyError
+from ..servers import upstream_errors
 
 __all__ = ["fetch_clio"]
 
@@ -24,12 +25,13 @@ def fetch_clio(source, ds, version) -> pd.DataFrame:
 
     # The dataset belongs to the client. As an argument of `fetch_annotations` it
     # would be one more *filter*, which matches no neuron and raises nothing.
-    client = clio.Client(dataset=source.location, token=get_token("clio").token)
+    with upstream_errors("clio", dataset=ds):
+        client = clio.Client(dataset=source.location, token=get_token("clio").token)
+        df = clio.fetch_annotations(client=client)
 
     # clio speaks snake_case where neuPrint speaks camelCase. connecto does not
     # guess between them (cocoa's `_find_column` did): the source's own `fields`
     # name the exact columns.
-    df = clio.fetch_annotations(client=client)
     if df.empty:
         raise IncompleteResultError(
             f"clio returned no annotations for its dataset {source.location!r}."

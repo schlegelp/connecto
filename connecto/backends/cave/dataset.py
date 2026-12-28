@@ -332,6 +332,7 @@ class CAVEDataset(Dataset):
         nt = self._query(
             b.nt_table,
             is_view=b.nt_table in _list_views(self.client),
+            row_id=_NT_TABLE_COLMAP["id"],
             filter_in_dict=filters or None,
             select_columns=list(_NT_TABLE_COLMAP.values()),
             **self._mat_kwargs(version),

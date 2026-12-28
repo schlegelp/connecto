@@ -18,6 +18,7 @@ some rows twice and others never, with the right total.
 from __future__ import annotations
 
 import logging
+import re
 import threading
 
 import pandas as pd
@@ -32,8 +33,8 @@ __all__ = ["CACHE_REVISION", "query"]
 
 #: Part of the key of everything cached from CAVE. Raise it after fixing something here
 #: that made results wrong, so that those are not served from the cache for ever after.
-#: 2: complete results.
-CACHE_REVISION = "2"
+#: rev2: complete results.
+CACHE_REVISION = "rev2"
 
 #: The most rows to ask for at once. Below the service's own cap, because it does not
 #: always manage that many: BANC's `codex_annotations` then fails with a 502.
@@ -49,19 +50,26 @@ _last = threading.local()
 
 
 def _note_limit(response, *args, **kwargs):
-    if "limited query" in response.headers.get("Warning", "").lower():
-        _last.limited = True
+    found = re.search(
+        r"limited query to (\d+)", response.headers.get("Warning", ""), re.IGNORECASE
+    )
+    if found:
+        _last.cap = int(found.group(1))
 
 
-def _ask(mat, name, is_view, *, limit=MAX_ROWS, **kwargs) -> tuple[pd.DataFrame, bool]:
-    """One request. Returns the frame and whether it was cut short."""
+def _ask(mat, name, is_view, *, limit=MAX_ROWS, **kwargs) -> tuple[pd.DataFrame, int]:
+    """One request. Returns the frame and, if it was cut short, at how many rows.
+
+    The frame can have fewer. For a live query, caveclient asks for the neurons as they
+    were at the last materialization, and then drops what is no longer theirs.
+    """
     # Read off the response rather than off caveclient's log message, which is gone
     # if somebody has turned its logger down.
     hooks = mat.session.hooks["response"]
     if _note_limit not in hooks:
         hooks.append(_note_limit)
 
-    _last.limited = False
+    _last.cap = 0
     # Nobody reads the metadata, and for a view it is another request.
     kwargs.update(limit=limit, metadata=False)
     if is_view:
@@ -69,11 +77,16 @@ def _ask(mat, name, is_view, *, limit=MAX_ROWS, **kwargs) -> tuple[pd.DataFrame,
     else:
         # The cap is dealt with here, so it need not alarm anybody.
         df = mat.query_table(name, log_warning=False, **kwargs)
-    return df, _last.limited
+    return df, _last.cap
 
 
-def query(mat, name: str, *, is_view: bool = False, filter_in_dict=None, **kwargs):
+def query(
+    mat, name: str, *, is_view: bool = False, row_id: str = "id", filter_in_dict=None,
+    **kwargs,
+) -> pd.DataFrame:
     """``mat.query_table`` (or ``query_view``), but complete.
+
+    ``row_id`` is the column that numbers the rows. A view need not call it ``id``.
 
     Raises :class:`IncompleteResultError` rather than return part of the rows.
     """
@@ -88,7 +101,7 @@ def query(mat, name: str, *, is_view: bool = False, filter_in_dict=None, **kwarg
         [filters.get(longest, [])],
         ask=lambda ids: _ask(mat, name, is_view, filter_in_dict=with_ids(ids), **kwargs),
         ask_single=lambda ids: _by_row_id(
-            mat, name, is_view, filter_in_dict=with_ids(ids), **kwargs
+            mat, name, is_view, row_id, filter_in_dict=with_ids(ids), **kwargs
         ),
     )
 
@@ -99,18 +112,19 @@ def _in_parts(todo: list, *, ask, ask_single) -> pd.DataFrame:
     ``ask_single`` gets the rows of a part that cannot be split any further.
     """
     todo, frames = list(todo), []
-    cap = rows = asked = 0
+    rows = asked = 0
+    cap = float("inf")  # until a part is cut short
     while todo:
         part = todo.pop(0)
         # Ask, unless the parts so far say that this one is too large as well. Then
         # there is no point in waiting for a result only to throw it away.
-        if not rows or rows / asked * len(part) < cap:
-            df, limited = ask(part)
-            if not limited:
+        if rows == 0 or rows / asked * len(part) < cap:
+            df, cut_at = ask(part)
+            if not cut_at:
                 frames.append(df)
                 rows, asked = rows + len(df), asked + len(part)
                 continue
-            cap = len(df)
+            cap = cut_at
         if len(part) < 2:
             frames.append(ask_single(part))
         else:
@@ -126,11 +140,15 @@ def _split(ids) -> list:
     return [ids[i : i + size] for i in range(0, len(ids), size)]
 
 
-def _by_row_id(mat, name, is_view, **kwargs) -> pd.DataFrame:
-    """All rows, fetched as ranges of the ``id`` column."""
+def _by_row_id(mat, name, is_view, row_id, **kwargs) -> pd.DataFrame:
+    """All rows, fetched as ranges of the ``row_id`` column."""
     logger.info("%s: too many rows, asking by row ID", name)
+    # For a live query, caveclient filters the frame again, which takes the column.
+    columns = kwargs.get("select_columns")
+    if add := bool(columns) and row_id not in columns:
+        kwargs["select_columns"] = [*columns, row_id]
     try:
-        end = _end_of_ids(mat, name, is_view, **kwargs)
+        end = _end_of_ids(mat, name, is_view, row_id, **kwargs)
     except (ValueError, requests.HTTPError) as e:
         status = getattr(getattr(e, "response", None), "status_code", None)
         if status in (401, 403, *UNAVAILABLE_CODES):
@@ -146,19 +164,20 @@ def _by_row_id(mat, name, is_view, **kwargs) -> pd.DataFrame:
             f"CAVE does not return all rows of {name!r} with ID {ids[0]}."
         )
 
-    return _in_parts(
+    df = _in_parts(
         _split(range(end)),  # not all at once, which has just been cut short
         ask=lambda ids: _ask(
             mat, name, is_view,
-            filter_greater_equal_dict={"id": ids.start},
-            filter_less_dict={"id": ids.stop},
+            filter_greater_equal_dict={row_id: ids.start},
+            filter_less_dict={row_id: ids.stop},
             **kwargs,
         ),
         ask_single=give_up,
     )
+    return df.drop(columns=row_id) if add else df
 
 
-def _end_of_ids(mat, name, is_view, **kwargs) -> int:
+def _end_of_ids(mat, name, is_view, row_id, **kwargs) -> int:
     """A number above every row ID, by at most an eighth.
 
     Not from the service's count of rows. IDs have gaps, and the count can be wrong
@@ -167,10 +186,11 @@ def _end_of_ids(mat, name, is_view, **kwargs) -> int:
     """
 
     def any_from(i):
-        df, _ = _ask(
-            mat, name, is_view, filter_greater_equal_dict={"id": i}, limit=1, **kwargs
+        df, cut_at = _ask(
+            mat, name, is_view, filter_greater_equal_dict={row_id: i}, limit=1, **kwargs
         )
-        return len(df) > 0
+        # Reaching the limit says that there is a row, even if a live query dropped it.
+        return cut_at > 0 or len(df) > 0
 
     low, high = 0, 100_000
     while any_from(high):

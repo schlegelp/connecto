@@ -271,3 +271,13 @@ def test_live_annotations_are_not_stored(kind):
     src = AnnotationSource("x", kind, "table")
     assert not is_cacheable(src, live)
     assert is_cacheable(src, frozen) == (kind == "cave_table")
+
+
+def test_edges_cached_before_the_fix_are_not_used(cache_root):
+    """Parts of a key are joined as they are, so a revision must not look like a number:
+    `min_weight=1` at revision 2 would be `min_weight=12` from before."""
+    from connecto.backends.cave.query import CACHE_REVISION
+
+    new = _cache.CacheEntry("ds", "v1", "edges", "ids", 1, CACHE_REVISION)
+    olds = [_cache.CacheEntry("ds", "v1", "edges", "ids", w) for w in range(1, 1000)]
+    assert new.path not in {old.path for old in olds}

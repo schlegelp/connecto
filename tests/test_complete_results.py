@@ -16,6 +16,7 @@ import connecto as co
 from connecto.backends.cave import query as q
 from connecto.backends.cave.dataset import CAVEDataset
 from connecto.core.spec import AnnotationSource
+from connecto.servers import upstream_errors
 from connecto.sources.clio import fetch_clio
 
 CAP = 100
@@ -24,8 +25,9 @@ CAP = 100
 class Materialize:
     """Like the real one: at most CAP rows, in any order, and a header if cut short."""
 
-    def __init__(self, table, *, has_ids=True):
+    def __init__(self, table, *, has_ids=True, moved=()):
         self.table, self.has_ids = table, has_ids
+        self.moved = moved  # rows that are another neuron's by now, in a live query
         self.session = requests.Session()
         self.rng = np.random.default_rng(0)
         self.n_queries = 0
@@ -57,7 +59,13 @@ class Materialize:
             headers["Warning"] = f'201 - "Limited query to {cap} rows'
         for hook in self.session.hooks["response"]:
             hook(SimpleNamespace(headers=headers))
-        return df.head(cap).reset_index(drop=True)
+        df = df.head(cap)
+        if select_columns:
+            df = df[select_columns]
+        if len(self.moved):
+            # As caveclient does: filter again what came back, with the same filters
+            df = df[~df["id"].isin(self.moved)]
+        return df.reset_index(drop=True)
 
 
 def synapses(n=2_000, neurons=40):
@@ -96,6 +104,45 @@ def test_a_single_neuron_over_the_cap_is_split_by_row_id():
     one = table["pre"].iloc[0]
     got = q.query(Materialize(table), "syn", filter_in_dict={"pre": [one]})
     assert_same_rows(got, table[table["pre"] == one])
+
+
+@pytest.mark.parametrize("n", [101, 150, 250, 390, 1_000])
+def test_a_single_neuron_just_over_the_cap(n):
+    """Whether or not the first range of IDs is cut short too."""
+    rng = np.random.default_rng(0)
+    table = pd.DataFrame({
+        "id": np.sort(rng.choice(200_000, n, replace=False)), "pre": 7, "post": 8,
+    })
+    got = q.query(Materialize(table), "syn", filter_in_dict={"pre": [7]})
+    assert_same_rows(got, table)
+
+
+def test_live_queries_that_lose_rows_after_the_cap():
+    """caveclient asks for a neuron as it was, and drops what was split off since. A
+    range without any rows left does not mean that there are none after it."""
+    table = synapses(neurons=1)
+    # All but the first and the last few
+    moved = table["id"].iloc[100:-3].to_numpy()
+    mat = Materialize(table, moved=moved)
+    columns = ["pre", "post"]
+    one = table["pre"].iloc[:1]
+    got = q.query(mat, "syn", filter_in_dict={"pre": one})
+    assert_same_rows(got, table[~table["id"].isin(moved)])
+
+    # Also without the row IDs, which are needed on the way but were not asked for
+    got = q.query(
+        Materialize(table), "syn", filter_in_dict={"pre": one}, select_columns=columns
+    )
+    assert len(got) == len(table) and list(got.columns) == columns
+
+
+def test_views_can_call_their_row_ids_something_else():
+    table = synapses(neurons=1).rename(columns={"id": "synapse_id"})
+    got = q.query(
+        Materialize(table), "nt", is_view=True, row_id="synapse_id",
+        filter_in_dict={"pre": table["pre"].iloc[:1]},
+    )
+    assert len(got) == got["synapse_id"].nunique() == len(table)
 
 
 def test_the_longer_of_two_filters_is_split():
@@ -221,6 +268,18 @@ def test_clio_without_annotations_raises(clio):
     src = co.get_spec("malecns").annotation_source("clio")
     with pytest.raises(co.IncompleteResultError, match="no annotations"):
         fetch_clio(src, SimpleNamespace(label="x"), None)
+
+
+def test_a_rejected_clio_token_is_not_blamed_on_neuprint(clio):
+    def refuse(**kwargs):
+        raise requests.HTTPError(response=SimpleNamespace(status_code=401, url="x"))
+
+    clio.Client = refuse
+    ds = co.MaleCNS(annotations="clio")
+    # The outer one is what `annotations.get` puts around every call
+    with pytest.raises(co.ConnectoAuthError) as e, upstream_errors("neuprint"):
+        fetch_clio(ds._annotation_source, ds, None)
+    assert e.value.service == "clio" and "neuprint" not in str(e.value).lower()
 
 
 def test_live_edges_cannot_be_cached(monkeypatch):
