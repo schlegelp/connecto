@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import functools
 import logging
+import warnings
 from datetime import UTC
 
 import numpy as np
@@ -228,18 +229,16 @@ class CAVEDataset(Dataset):
         if version.is_live and b.synapse_table:  # views exist only for versions
             return b.live_synapse_table or b.synapse_table, False
         if name := b.synapse_table:
-            # Curated views come with neuropils, and some are the only way to a table
+            if name in _list(self.client, "tables", version):
+                return name, False
             if name in _list(self.client, "views", version):
                 return name, True
-            tables = _list(self.client, "tables", version)
-            if tables and name not in tables:
-                calls = [how_to_build(v) for v in self.spec.variants.values()]
-                hint = f" There may be others: {', '.join(calls)}." if calls else ""
-                raise CapabilityError(
-                    f"{self.label}: its synapses {name!r} do not exist at version "
-                    f"{version}.{hint}"
-                )
-            return name, False
+            calls = [how_to_build(s) for s in self.spec.with_other_synapses]
+            hint = f" There may be others: {', '.join(calls)}." if calls else ""
+            raise CapabilityError(
+                f"{self.label}: its synapses {name!r} do not exist at version "
+                f"{version}.{hint}"
+            )
         table = self.client.materialize.synapse_table
         if not table:
             raise CapabilityError(
@@ -329,7 +328,14 @@ class CAVEDataset(Dataset):
         if rois is not None:
             if "neuropil" not in df.columns:
                 raise CapabilityError(f"{self.label}: its synapses {name!r} have no neuropils.")
-            df = df[df["neuropil"].isin(np.atleast_1d(rois))]
+            inside = df["neuropil"].isin(rois)
+            if len(df) and not inside.any():
+                have = ", ".join(sorted(df["neuropil"].dropna().unique()))
+                warnings.warn(
+                    f"None of these synapses are in {', '.join(rois)}. They are in: {have}.",
+                    stacklevel=5,
+                )
+            df = df[inside]
 
         if transmitters:
             df = self._add_transmitters(df, version, filters)
@@ -435,10 +441,7 @@ def _list(client, kind: str, version) -> frozenset:
     An uncached HTTP GET, and it is asked on every synapse query - once by
     `_synapse_source` and, on a dataset with an `nt_table`, again per transmitter
     join. Clients are already process-cached in `_CLIENTS`, so keying on the client
-    caches for exactly as long as they live. Empty if the server does not say.
+    caches for exactly as long as they live. Errors are not cached.
     """
-    try:
-        ask = getattr(client.materialize, f"get_{kind}")
-        return frozenset(ask(version=None if version.is_live else int(version.value)))
-    except Exception:
-        return frozenset()
+    ask = getattr(client.materialize, f"get_{kind}")
+    return frozenset(ask(version=None if version.is_live else int(version.value)))

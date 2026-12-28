@@ -67,6 +67,7 @@ fw.connectivity.synapse_counts("DA1_lPN")
 ```
 
 `pre` = outgoing synapses, `post` = incoming. Add `by_roi=True` to split by neuropil.
+`edges(rois=["LH_R"])` counts only the synapses in the neuropils that you name.
 
 ## Individual synapses
 

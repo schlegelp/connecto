@@ -50,8 +50,16 @@ positions in some annotations were wrong. See *Changed* and *Fixed*.
   were in voxels, although positions are in nanometres unless you ask otherwise. For FlyWire
   they are now 4, 4 and 40 times larger, for MANC 8 times and for fish2 15 to 16 times.
   `somas.get()` was right.
-- `connectivity.edges(rois=...)` through CAVE ignored the neuropils unless `by_roi=True`, and
-  returned the connections of all.
+- **`connectivity.edges(rois=...)` counted synapses outside the neuropils, too.** Through
+  neuPrint, a connection with at least one synapse in there came with its total weight.
+  Through CAVE, `rois` was ignored unless `by_roi=True`. Both now count only the synapses in
+  the neuropils, and compare `min_weight` with that number.
+- **`connectivity.synapses()` through neuPrint returned some synapses twice**: those between
+  two of the neurons you asked for. `transmitters()` was right.
+- `rois=` takes one name or any collection of names, and through CAVE there is a warning if
+  no synapse is in any of them.
+- `BANC(backend="cave")` claimed to know the neuropils of synapses. It does not, and now says
+  so instead of failing on the server.
 - `edges(by_roi=True)` on `FlyWire("production")` failed. It works for pinned versions now,
   and says that live queries have no neuropils.
 - If a source cannot be asked whether annotations have changed, the copy in the cache is

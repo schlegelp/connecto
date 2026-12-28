@@ -79,6 +79,7 @@ BANC_SPEC = DatasetSpec(
             # instead, so `transmitters=True` returns the same synapses as
             # `transmitters=False` - the unpredicted ones just have a null `nt`.
             nt_table="synapses_v2_nt_prediction_5_human_readable",
+            missing_capabilities={Cap.ROI_CONN},  # nothing says where a synapse is
         ),
         # Same snapshot, far quicker, and it ships an ROI hierarchy that the CAVE
         # datastack has no equivalent of.

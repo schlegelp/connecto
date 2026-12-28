@@ -129,6 +129,110 @@ def test_neuropils_are_never_ignored(monkeypatch):
         fw._fetch_synapses([1], None, co.Version(783, "cave"), rois=["LH_R"])
 
 
+def test_a_failed_request_is_not_taken_for_an_answer(cave, monkeypatch):
+    """One timeout, and the synapses did not exist until Python was restarted."""
+    views, version = cave.client.materialize.get_views, co.Version(783, "cave")
+
+    def fail(version):
+        raise ConnectionError
+
+    monkeypatch.setattr(cave.client.materialize, "get_views", fail, raising=False)
+    with pytest.raises(ConnectionError):
+        cave._synapse_source(version)
+    monkeypatch.setattr(cave.client.materialize, "get_views", views)
+    assert cave._synapse_source(version) == (cave._backend.synapse_table, True)
+
+
+def test_changes_to_a_dataset_apply_to_all_its_synapses():
+    mine = co.get_spec("flywire").evolve(label="Mine", fields={"type": ("my_type",)})
+    old = mine.with_synapses("buhmann")
+    assert old.fields == mine.fields and old.label.startswith("Mine")
+
+
+NEUROPILS = {  # by partner: neuropil -> number of synapses
+    2: {"LH_R": 2, "AL_R": 50},
+    3: {"AL_R": 7},
+    4: {"LH_R": 1, "PB": 1},
+}
+
+
+@pytest.fixture(params=["cave", "neuprint"])
+def with_neuropils(request, monkeypatch):
+    """The same few connections of neuron 1, as either backend gives them."""
+    fw = _offline(co.FlyWire(backend=request.param))
+    if request.param == "cave":
+        rows = [(1, post, roi) for post, n in NEUROPILS.items() for roi in n for _ in range(n[roi])]
+        table = pd.DataFrame(rows, columns=["pre_pt_root_id", "post_pt_root_id", "neuropil"])
+        monkeypatch.setattr(type(fw), "_synapse_source", lambda self, version: ("view", True))
+        monkeypatch.setattr(type(fw), "_mat_kwargs", lambda self, version: {})
+        monkeypatch.setattr(type(fw), "_query", lambda self, name, **k: table)
+    else:
+        import networkx as nx
+        import neuprint
+
+        def fetch(*, rois, min_weight, **kwargs):
+            info = [{r: {"post": n[r]} for r in n} for n in NEUROPILS.values()]
+            for i in info:  # LH_R is a part of it
+                i["Brain"] = {"post": sum(x["post"] for x in i.values())}
+            df = pd.DataFrame({
+                "bodyId_pre": 1, "bodyId_post": list(NEUROPILS),
+                "weight": [i["Brain"]["post"] for i in info], "conn_roiInfo": info,
+            })
+            return df[[bool(i.keys() & set(rois)) for i in info]]
+
+        monkeypatch.setattr(neuprint, "fetch_simple_connections", fetch)
+        monkeypatch.setattr(type(fw), "client", None)
+        monkeypatch.setattr(type(fw), "_criteria", lambda self, ids=None: ids)
+        monkeypatch.setattr(type(fw), "_fetch_roi_hierarchy", lambda self: nx.DiGraph([("Brain", "LH_R")]))
+    return fw
+
+
+def _weights(edges):
+    return dict(zip(edges["post"].tolist(), edges["weight"].tolist()))
+
+
+def test_only_synapses_in_the_neuropils_are_counted(with_neuropils):
+    """neuPrint gives the weight in all of them, and so did connecto."""
+    def ask(rois, **kwargs):
+        return _weights(with_neuropils.connectivity.edges(1, upstream=False, rois=rois, **kwargs))
+
+    for one in ("LH_R", ["LH_R"], {"LH_R"}, pd.Series(["LH_R"])):
+        assert ask(one) == {2: 2, 4: 1}
+    assert ask(["LH_R", "PB"]) == {2: 2, 4: 2}
+    assert ask("LH_R", min_weight=2) == {2: 2}
+    with pytest.raises(ValueError, match="empty"):
+        ask([])
+
+
+@pytest.mark.parametrize("with_neuropils", ["neuprint"], indirect=True)
+def test_a_neuropil_within_another_is_not_counted_twice(with_neuropils):
+    edges = with_neuropils.connectivity.edges(1, upstream=False, rois=["Brain", "LH_R"])
+    assert _weights(edges) == {2: 52, 3: 7, 4: 2}
+
+
+@pytest.mark.parametrize("with_neuropils", ["cave"], indirect=True)
+def test_a_neuropil_that_none_are_in(with_neuropils):
+    """Which may well be a spelling mistake."""
+    with pytest.warns(UserWarning, match="None .* in LH. They are in: AL_R, LH_R, PB"):
+        assert with_neuropils.connectivity.edges(1, upstream=False, rois="LH").empty
+
+
+def test_synapses_between_the_neurons_are_given_once(monkeypatch):
+    """neuPrint has no IDs of synapses, by which the second copy could be found."""
+    fw = _offline(co.FlyWire())
+    fw.ids = lambda x, version=None: [1, 2]
+    table = pd.DataFrame({"bodyId_pre": [1, 1, 3], "bodyId_post": [2, 3, 1]})
+    for c in ("x_pre", "y_pre", "z_pre", "x_post", "y_post", "z_post"):
+        table[c] = 1.0
+
+    def fetch(self, pre, post, version, **kwargs):
+        return table[table["bodyId_pre"].isin(pre) if pre else table["bodyId_post"].isin(post)]
+
+    monkeypatch.setattr(type(fw), "_fetch_synapses", fetch)
+    syn = fw.connectivity.synapses([1, 2])
+    assert sorted(zip(syn["pre"], syn["post"])) == [(1, 2), (1, 3), (3, 1)]
+
+
 @pytest.mark.parametrize("synapses", ["princeton", "buhmann"])
 def test_edges_in_some_neuropils(synapses, monkeypatch):
     """They used to be ignored, which gave the edges in all of them."""

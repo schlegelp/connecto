@@ -34,7 +34,7 @@ pytestmark = pytest.mark.network
 TESTABLE = [
     (s, b.kind)
     for registered in REGISTRY.values()
-    for s in (registered, *registered.variants.values())
+    for s in (registered, *registered.with_other_synapses)
     if s.example_ids
     for b in s.backends
     if Cap.CONNECTIVITY in s.capabilities_for(b.kind)
@@ -459,6 +459,33 @@ def test_backends_agree(name):
     neuprint = neuprint.sort_values(["pre", "post"]).reset_index(drop=True)
 
     pd.testing.assert_frame_equal(cave, neuprint, check_like=True)
+
+
+@pytest.mark.parametrize("option", [{"rois": ["LH_R"]}, {"by_roi": True}])
+def test_backends_agree_on_neuropils(option):
+    """neuPrint's own `rois=` gives the weight in all neuropils, not in those."""
+    spec = co.get_spec("flywire")
+    cave, neuprint = (
+        _build(spec, backend=b).connectivity.edges(spec.example_ids, **option)
+        for b in ("cave", "neuprint")
+    )
+    keys = [c for c in cave if c != "weight"]
+    if "roi" in keys:  # the two have different names for "in none of them"
+        cave, neuprint = (e[e["roi"].isin(set(cave["roi"]) & set(neuprint["roi"]))]
+                          for e in (cave, neuprint))
+    cave, neuprint = (
+        e.astype({k: str for k in keys}).sort_values(keys, ignore_index=True)
+        for e in (cave, neuprint)
+    )
+    pd.testing.assert_frame_equal(cave, neuprint, check_like=True)
+
+
+def test_no_synapse_is_given_twice(ds):
+    """Those between two of the neurons are found from either side."""
+    if Cap.SYNAPSES not in ds.capabilities:
+        pytest.skip("no synapses")
+    syn = ds.connectivity.synapses(ds.spec.example_ids)
+    assert not syn.drop(columns="id").duplicated().any()
 
 
 @pytest.mark.parametrize("name", ["banc", "flywire"])

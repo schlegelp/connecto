@@ -209,6 +209,7 @@ def test_edges_are_complete():
 
     class Client:
         materialize = Materialize(table)
+        materialize.get_tables = lambda version: ["syn"]
 
     class DS(CAVEDataset):
         client = Client()

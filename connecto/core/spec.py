@@ -622,10 +622,9 @@ class DatasetSpec:
     capabilities: frozenset[Cap] = frozenset()
 
     # The name of the synapses that this counts, if the dataset has more than one set
-    # of them, and the same dataset with each of the others. FlyWire does. Variants
-    # share the name and are not registered, as only their synapses differ.
+    # of them, and the backends that serve each of the others. FlyWire does.
     synapses: str = ""
-    variants: Mapping[str, DatasetSpec] = field(default_factory=dict)
+    variants: Mapping[str, tuple[BackendSpec, ...]] = field(default_factory=dict)
 
     # A couple of IDs known to exist. Exists purely so the conformance suite can
     # run the same assertions against every registered dataset.
@@ -742,12 +741,19 @@ class DatasetSpec:
         if name in (None, self.synapses):
             return self
         if name in self.variants:
-            return self.variants[name]
+            return self.evolve(
+                label=f"{self.label}, {name.capitalize()} synapses",
+                synapses=name, backends=self.variants[name], variants={},
+            )
         have = [repr(n) for n in (self.synapses, *self.variants) if n]
         raise ValueError(
             f"{self.label} has no synapses called {name!r}. "
             + (f"Choose from {', '.join(have)}." if have else "It only has one set of them.")
         )
+
+    @property
+    def with_other_synapses(self) -> tuple[DatasetSpec, ...]:
+        return tuple(self.with_synapses(name) for name in self.variants)
 
     def evolve(self, **changes) -> DatasetSpec:
         """Return a copy with the given fields replaced."""

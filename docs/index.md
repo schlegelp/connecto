@@ -170,7 +170,7 @@ the whole navis ecosystem works without a conversion step.
 | `flywire` | fly | **neuprint** | ✅ | ✅ | ✅ | · | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | · | ✅ | · |
 |  |  | cave | ✅ | ✅ | ✅ | · | · | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · |
 | `flywire-production` | fly | **cave** | ✅ | ✅ | ✅ | · | · | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `banc` | fly | **cave** | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | · |
+| `banc` | fly | **cave** | ✅ | ✅ | ✅ | · | ✅ | ✅ | · | · | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | · |
 |  |  | neuprint | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | · | · | · | · | · | · | ✅ | · |
 | `fanc` | fly | **cave** | ✅ | ✅ | ✅ | ✅ | · | · | · | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `hemibrain` | fly | **neuprint** | ✅ | ✅ | ✅ | ✅ | · | · | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | · | ✅ | · |

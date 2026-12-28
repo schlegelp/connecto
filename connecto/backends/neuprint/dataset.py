@@ -85,6 +85,7 @@ class NeuPrintDataset(Dataset):
         return self._ngl_layer("image")
 
     _edge_colmap = {"pre": "bodyId_pre", "post": "bodyId_post", "weight": "weight", "roi": "roi"}
+    _edge_cache_revision = "rev2"  # since `rois` counts only the synapses in there
     _synapse_colmap = {
         "pre": "bodyId_pre",
         "post": "bodyId_post",
@@ -193,6 +194,7 @@ class NeuPrintDataset(Dataset):
     # -------------------------------------------------------------- connectivity
 
     def _fetch_edges(self, pre, post, version, *, by_roi, min_weight, rois) -> pd.DataFrame:
+        import networkx as nx
         from neuprint import fetch_adjacencies, fetch_simple_connections
 
         # An explicit Segment-matching criteria on the *unconstrained* side, rather
@@ -216,6 +218,19 @@ class NeuPrintDataset(Dataset):
             properties=[],
             client=self.client,
         )
+        if rois is not None:
+            # neuprint gives all synapses of connections that have some in there
+            if len(rois) > 1:  # count those in a part of another one only once
+                g = self._fetch_roi_hierarchy()
+                rois = [
+                    r for r in rois
+                    if r not in g or not nx.ancestors(g, r).intersection(rois)
+                ]
+            conn["weight"] = [
+                sum(info.get(r, {}).get("post", 0) for r in rois)
+                for info in conn["conn_roiInfo"]
+            ]
+            conn = conn[conn["weight"] >= max(min_weight, 1)]
         return conn.reset_index(drop=True)
 
     def _fetch_synapses(

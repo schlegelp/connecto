@@ -38,6 +38,17 @@ class _Namespace:
         return f"<{type(self).__name__} of {self._ds.label}: {', '.join(methods)}>"
 
 
+def _resolve_rois(ds, rois) -> list[str] | None:
+    """The neuropils asked for, given as one name or any collection of them."""
+    rois = ds._resolve_opt("rois", rois, Cap.ROI_CONN, default=None)
+    if rois is None:
+        return None
+    rois = [rois] if isinstance(rois, str) else sorted(set(rois))
+    if not rois:
+        raise ValueError("`rois` is empty. Leave it out to get all neuropils.")
+    return rois
+
+
 _SOURCE_KINDS = {
     "seatable": "FlyTable",
     "github_tsv": "public TSV",
@@ -296,6 +307,9 @@ class Connectivity(_Namespace):
         per-synapse detail, or for any other dataset, use ``synapses(transmitters=
         True)`` and ``transmitters()``, which are the same numbers unaveraged.
 
+        ``rois`` counts only the synapses in the given neuropils, and ``min_weight`` is
+        compared with that number.
+
         ``autapses`` (pre == post) default to **off**. They are nearly always
         segmentation errors, neuPrint omits them entirely, and caveclient's own
         ``synapse_query`` drops them by default - so leaving them in would make the
@@ -342,7 +356,7 @@ class Connectivity(_Namespace):
 
         by_roi = ds._resolve_opt("by_roi", by_roi if by_roi else UNSET,
                                  Cap.ROI_CONN, default=False, neutral=False)
-        rois = ds._resolve_opt("rois", rois, Cap.ROI_CONN, default=None)
+        rois = _resolve_rois(ds, rois)
 
         entry = None
         if cache and v.is_live:
@@ -454,7 +468,7 @@ class Connectivity(_Namespace):
         transmitters = ds._resolve_opt(
             "transmitters", transmitters, Cap.NT_PER_SYNAPSE, default=False, neutral=False
         )
-        rois = ds._resolve_opt("rois", rois, Cap.ROI_CONN, default=None)
+        rois = _resolve_rois(ds, rois)
 
         frames = []
         if pre:
@@ -468,10 +482,9 @@ class Connectivity(_Namespace):
         if not frames:
             raise ValueError("One of `pre` or `post` must be True.")
 
+        if len(frames) > 1:  # those between two of the neurons are in both
+            frames[1] = frames[1][~frames[1][ds._synapse_colmap["pre"]].isin(ids)]
         raw = pd.concat(frames, ignore_index=True) if len(frames) > 1 else frames[0]
-        idcol = ds._synapse_colmap.get("id")
-        if len(frames) > 1 and idcol in raw.columns:
-            raw = raw.drop_duplicates(subset=[idcol], ignore_index=True)
 
         return schemas.normalize_synapses(
             raw, ds, colmap=ds._synapse_colmap, version=v, units=units

@@ -153,7 +153,6 @@ _ANNOTATIONS = (
 #
 # "Buhmann" (2019, `synapses_nt_v1`) is what the publications of 2024 are based on. It has
 # fewer synapses, but it alone has a score and transmitters for each of them.
-_ONLY_BUHMANN = {Cap.SYNAPSE_SCORES, Cap.NT_PER_SYNAPSE}
 
 _PRINCETON_FILE = EdgeFile(
     "https://storage.googleapis.com/flywire-data/codex/data/fafb/783/"
@@ -325,27 +324,26 @@ FLYWIRE_PRODUCTION = FLYWIRE.evolve(
 
 
 
-def _buhmann(spec: DatasetSpec, **cave) -> DatasetSpec:
-    """The same dataset with its older synapses, given what differs in CAVE.
+def _buhmann(spec: DatasetSpec, **cave) -> tuple[BackendSpec, ...]:
+    """The backends of FlyWire's older synapses, given what differs in CAVE.
 
     neuPrint stays a door for annotations and the like, but has none of them.
     """
-    backends = [
-        replace(spec.backend("cave"), nt_columns=_NT_COLUMNS, **cave),
+    return (
+        replace(
+            spec.backend("cave"),
+            nt_columns=_NT_COLUMNS,
+            extra_capabilities={Cap.SYNAPSE_SCORES, Cap.NT_PER_SYNAPSE},
+            **cave,
+        ),
         *(
             replace(
                 b, edge_files={},
                 missing_capabilities=b.missing_capabilities
-                | {Cap.CONNECTIVITY, Cap.SYNAPSES, Cap.ROI_CONN, *_ONLY_BUHMANN},
+                | {Cap.CONNECTIVITY, Cap.SYNAPSES, Cap.ROI_CONN},
             )
             for b in spec.backends if b.kind == "neuprint"
         ),
-    ]
-    return spec.evolve(
-        label=f"{spec.label}, Buhmann synapses",
-        synapses="buhmann",
-        backends=tuple(backends),
-        capabilities=spec.capabilities | _ONLY_BUHMANN,
     )
 
 

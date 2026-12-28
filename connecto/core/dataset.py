@@ -69,7 +69,7 @@ def _elsewhere(ds, caps) -> str:
     if spec is None:  # a stub, or a dataset built without a spec
         return ""
     caps = set(caps)
-    for s in (spec, *spec.variants.values()):
+    for s in (spec, *spec.with_other_synapses):
         for b in s.backends:
             if s is spec and b.kind == ds.backend_kind:
                 continue

@@ -481,7 +481,7 @@ def test_the_documented_neuron_level_nt_column_matches_the_specs(path):
         else:
             # FlyWire's come from the classifier, too, but from its older synapses
             dense = any(
-                s.backends_with(Cap.NT_PER_SYNAPSE) for s in (spec, *spec.variants.values())
+                s.backends_with(Cap.NT_PER_SYNAPSE) for s in (spec, *spec.with_other_synapses)
             )
             expected = "✅" if dense else "◐"
         assert row["NT/neuron"] == expected, (
