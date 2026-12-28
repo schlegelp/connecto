@@ -151,12 +151,17 @@ class CacheEntry:
         return df
 
 
-def download(url: str, *, force: bool = False, verbose: bool = True) -> Path:
+def download(
+    url: str, *, force: bool = False, verbose: bool = True, size: str = ""
+) -> Path:
     """Download a URL into the cache and return the local path.
 
     The filename is derived from a hash of the *whole* URL, not its basename, so
-    two sources that both serve ``annotations.tsv`` don't collide.
+    two sources that both serve ``annotations.tsv`` don't collide. ``size`` is only
+    mentioned to the user.
     """
+    from .servers import upstream_errors
+
     suffix = "".join(Path(urlparse(url).path).suffixes[-1:]) or ".dat"
     fp = cache_dir("_http") / f"{_hash(url)}{suffix}"
 
@@ -164,16 +169,18 @@ def download(url: str, *, force: bool = False, verbose: bool = True) -> Path:
         return fp
 
     if verbose:
-        print(f"Caching {Path(urlparse(url).path).name} from {urlparse(url).netloc}...",
-              end=" ", flush=True)
+        print(f"Caching {Path(urlparse(url).path).name} from {urlparse(url).netloc}"
+              f"{f' ({size})' if size else ''}...", end=" ", flush=True)
 
-    with requests.get(url, allow_redirects=True, stream=True, timeout=60) as r:
-        r.raise_for_status()
-        tmp = fp.with_suffix(fp.suffix + ".part")
-        with open(tmp, "wb") as f:  # always binary: text mode corrupts anything else
-            for chunk in r.iter_content(chunk_size=1 << 20):
-                f.write(chunk)
-        tmp.replace(fp)
+    # Named after the host, so that a failure is not blamed on the dataset's own server
+    with upstream_errors(urlparse(url).netloc):
+        with requests.get(url, allow_redirects=True, stream=True, timeout=60) as r:
+            r.raise_for_status()
+            tmp = fp.with_suffix(fp.suffix + ".part")
+            with open(tmp, "wb") as f:  # binary: text mode corrupts anything else
+                for chunk in r.iter_content(chunk_size=1 << 20):
+                    f.write(chunk)
+            tmp.replace(fp)
 
     if verbose:
         print("Done.")

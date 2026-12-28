@@ -8,6 +8,7 @@ from ..core.spec import (
     BackendSpec,
     Cap,
     DatasetSpec,
+    EdgeFile,
     Publication,
     SupervoxelLookupSource,
 )
@@ -220,6 +221,17 @@ FLYWIRE = DatasetSpec(
             # Pre-aggregated edges. Orders of magnitude cheaper than pulling every
             # synapse and grouping.
             edge_view="valid_connection_v2",
+            # Not for the neuPrint door: that one counts another set of synapses.
+            edge_files={
+                "783": EdgeFile(
+                    "https://zenodo.org/records/10676866/files/"
+                    "proofread_connections_783.feather",
+                    ("pre_pt_root_id", "post_pt_root_id", "syn_count"),
+                    partners="proofread neurons",
+                    size="850 MB",
+                    split=True,
+                )
+            },
             nucleus_table="nuclei_v1",
             proofreading_table="proofread_neurons",
             nt_columns=_NT_COLUMNS,

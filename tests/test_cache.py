@@ -137,14 +137,14 @@ def test_annotations_get_narrates_the_cache_decision(cache_root, monkeypatch, ca
 
 
 def test_a_frozen_source_reads_from_local_cache_without_claiming_validation(cache_root, capsys):
-    """A `github_tsv` is frozen at its release (freshness None), so the feedback must
+    """A CAVE table is frozen at its version (freshness None), so the feedback must
     say "reading from local cache" - not "re-validated", which would imply a live
     check that never happened."""
     import connecto.sources as _sources  # noqa: F401 - real freshness returns None here
     from connecto.core.namespaces import Annotations
     from connecto.core.spec import AnnotationSource
 
-    src = AnnotationSource("public", "github_tsv", "http://x/y.tsv")  # freshness -> None
+    src = AnnotationSource("public", "cave_table", "table")  # freshness -> None
 
     class FakeDS:
         name = "flywire"
@@ -164,16 +164,53 @@ def test_a_frozen_source_reads_from_local_cache_without_claiming_validation(cach
 
 
 def test_freshness_is_none_for_materialization_scoped_sources():
-    """A CAVE table is frozen at its materialization and FlyWire's public TSV is a
-    per-release artefact - both are already pinned by the version in the key, so they
-    need no token. (SeaTable and neuPrint are live and *do* get one - network tests.)"""
+    """A CAVE table is frozen at its materialization, so it is already pinned by the
+    version in the key and needs no token."""
     from connecto.core.spec import AnnotationSource
     from connecto.sources import freshness
 
     cave = AnnotationSource("cave", "cave_table", "t", id_column="pt_root_id")
-    gh = AnnotationSource("public", "github_tsv", "http://x/y.tsv")
     assert freshness(cave, object(), "v1") is None
-    assert freshness(gh, object(), "v1") is None
+
+
+def test_files_on_github_are_read_again_when_they_change(cache_root, monkeypatch):
+    """They are read from a branch, and used to be cached for good."""
+    from connecto.core.namespaces import Annotations
+    from connecto.core.spec import AnnotationSource
+    from connecto.sources import github_tsv
+
+    content = {"etag": "a", "rows": "root_id,type\n1,X\n"}
+
+    def head(url, **kwargs):
+        return SimpleNamespace(
+            headers={"ETag": content["etag"]}, raise_for_status=lambda: None
+        )
+
+    def download(url, *, force=False):
+        assert force  # or the file from before would be read
+        path = cache_root / "file.csv"
+        path.write_text(content["rows"])
+        return path
+
+    monkeypatch.setattr(github_tsv.requests, "head", head)
+    monkeypatch.setattr(github_tsv.cache, "download", download)
+
+    class DS:
+        name = label = "flywire"
+
+        def _fetch_annotations(self, source, version):
+            return github_tsv.fetch_github_tsv(source, self, version)
+
+    src = AnnotationSource("public", "github_tsv", "http://x/y.csv")
+
+    def types():
+        return Annotations(DS())._table(src, "783")["type"].tolist()
+
+    assert types() == ["X"]
+    content["rows"] = "root_id,type\n1,Y\n"
+    assert types() == ["X"]  # no sign of a change, so nothing is downloaded
+    content["etag"] = "b"
+    assert types() == ["Y"]
 
 
 def test_supersede_drops_its_own_family_but_no_other_kind(cache_root):

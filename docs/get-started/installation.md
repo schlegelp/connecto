@@ -93,7 +93,7 @@ cn.list_datasets()
 3               fish2       fish2 (larval zebrafish)              Danio rerio        neuprint                        neuprint   False
 4             flywire  FlyWire (FAFB) public release  Drosophila melanogaster  neuprint, cave                public, flytable    True
 5  flywire-production      FlyWire (FAFB) production  Drosophila melanogaster            cave                public, flytable   False
-6           hemibrain                      hemibrain  Drosophila melanogaster        neuprint                        neuprint    True
+6           hemibrain                      hemibrain  Drosophila melanogaster        neuprint                neuprint, github    True
 7             malecns                       male CNS  Drosophila melanogaster        neuprint                  neuprint, clio    True
 8                manc                MANC (male VNC)  Drosophila melanogaster        neuprint                        neuprint    True
 9             microns      MICrONS (minnie65) public             Mus musculus            cave  celltypes, mtypes, nucleus_svm    True

@@ -18,6 +18,7 @@ from ..exceptions import CapabilityError
 from . import schemas
 from .criteria import to_criteria
 from .dataset import UNSET, requires
+from .edge_files import read_edges
 from .spec import Cap
 
 __all__ = ["Annotations", "Connectivity", "Skeletons", "Meshes", "Voxels", "ROIs", "Viz"]
@@ -248,8 +249,9 @@ class Connectivity(_Namespace):
     @requires(Cap.CONNECTIVITY)
     def edges(
         self,
-        x,
+        x=None,
         *,
+        via: str = "server",
         upstream: bool = True,
         downstream: bool = True,
         by_roi: bool = False,
@@ -286,9 +288,36 @@ class Connectivity(_Namespace):
         same neuron have different connectivity depending on which backend you
         asked. Pass ``autapses=True`` if you want them; you will get them from
         every backend that has them.
+
+        ``via="file"`` reads the file with all edges that came with the release, which
+        connecto downloads once. Without ``x``, it gives you all of them::
+
+            mcns.connectivity.edges(via="file", min_weight=5)
+
+        Weights are those of the server, but most files leave out partners that are mere
+        fragments. ``.attrs["connecto"]["partners"]`` says what a file covers. Files have
+        no neuropils, so ``by_roi`` and ``rois`` need the server.
         """
         ds = self._ds
+        if via not in ("server", "file"):
+            raise ValueError(f"`via` must be 'server' or 'file', got {via!r}.")
+        if not (upstream or downstream):
+            raise ValueError("One of `upstream` or `downstream` must be True.")
         v = ds._resolve_version_arg(version)
+        if via == "file":
+            if by_roi or rois is not UNSET:
+                raise CapabilityError(
+                    "`by_roi` and `rois` need `via=\"server\"`: files have no neuropils."
+                )
+            ids = None if x is None else ds.ids(x, version=version)
+            return read_edges(
+                ds, v, ids, upstream=upstream, downstream=downstream,
+                min_weight=min_weight, autapses=autapses,
+            )
+        if x is None:
+            raise ValueError(
+                "Say which neurons, or pass `via=\"file\"` to get the edges of all."
+            )
         ids = ds.ids(x, version=version)
         if not len(ids):
             return schemas.normalize_edges(
@@ -328,9 +357,6 @@ class Connectivity(_Namespace):
                 ds._fetch_edges(pre=None, post=ids, version=v,
                                 by_roi=by_roi, min_weight=min_weight, rois=rois)
             )
-        if not frames:
-            raise ValueError("One of `upstream` or `downstream` must be True.")
-
         raw = pd.concat(frames, ignore_index=True) if len(frames) > 1 else frames[0]
 
         if len(frames) > 1:

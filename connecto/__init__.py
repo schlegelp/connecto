@@ -56,7 +56,7 @@ from .core import (  # noqa: E402
     list_datasets,
     register,
 )
-from .core.spec import AnnotationSource, BackendSpec, Publication  # noqa: E402
+from .core.spec import AnnotationSource, BackendSpec, EdgeFile, Publication  # noqa: E402
 from .datasets import (  # noqa: E402
     BANC,
     CAVE,
@@ -90,7 +90,7 @@ __all__ = [
     # registry
     "capability_matrix", "get_dataset", "get_spec", "list_datasets", "register",
     # building blocks
-    "AnnotationSource", "BackendSpec", "Cap", "Dataset", "DatasetSpec",
+    "AnnotationSource", "BackendSpec", "Cap", "Dataset", "DatasetSpec", "EdgeFile",
     "NeuronCriteria", "Publication", "Version",
     # auth, cache & viz
     "auth_status", "cache", "get_token", "set_token", "viz",

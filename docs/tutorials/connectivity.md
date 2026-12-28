@@ -253,6 +253,35 @@ CAVE's table only covers synapses of size ≥ 5, so some synapses come back with
 — asking for transmitters never changes *which* synapses you get, only what is known
 about them.
 
+## All edges at once
+
+A server is made for questions about some neurons. For *all* of them, use the file that the
+authors published with the release. connecto downloads it once:
+
+```python
+hb = cn.Hemibrain()
+hb.connectivity.edges(via="file")                  # every edge
+hb.connectivity.edges(via="file", min_weight=5)
+hb.connectivity.edges("DA1_lPN", via="file")       # works for some neurons, too
+```
+
+| Dataset | Download | Covers |
+|---|---|---|
+| `Hemibrain()` | 81 MB | connections between traced neurons |
+| `MaleCNS()`, v0.9, v1.0 and v1.0.1 | 1.1–1.2 GB | everything, like the server |
+| `FlyWire(backend="cave")`, 783 | 850 MB | connections between proofread neurons |
+
+Weights are those of the server. What differs is which partners there are: servers also
+count synapses with fragments that belong to no neuron, and in two of the files those are
+left out. For a typical hemibrain neuron that is most of its edges, though they have few
+synapses each. `edges.attrs["connecto"]["partners"]` says what you have.
+
+- FlyWire's file goes with the CAVE backend. FlyWire on neuPrint counts another set of
+  synapses, so there `via="file"` raises.
+- All of the male CNS is 152 million edges, or 3 GB in memory. `min_weight=3` brings it
+  down to 23 million.
+- Files have no neuropils, so `by_roi=` and `rois=` need the server.
+
 ## Caching
 
 Edge fetches can be slow. `cache=True` writes the raw response to disk and reuses it:

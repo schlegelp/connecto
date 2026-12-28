@@ -14,7 +14,7 @@ cn.list_datasets()
 3               fish2       fish2 (larval zebrafish)              Danio rerio        neuprint                        neuprint   False
 4             flywire  FlyWire (FAFB) public release  Drosophila melanogaster  neuprint, cave                public, flytable    True
 5  flywire-production      FlyWire (FAFB) production  Drosophila melanogaster            cave                public, flytable   False
-6           hemibrain                      hemibrain  Drosophila melanogaster        neuprint                        neuprint    True
+6           hemibrain                      hemibrain  Drosophila melanogaster        neuprint                neuprint, github    True
 7             malecns                       male CNS  Drosophila melanogaster        neuprint                  neuprint, clio    True
 8                manc                MANC (male VNC)  Drosophila melanogaster        neuprint                        neuprint    True
 9             microns      MICrONS (minnie65) public             Mus musculus            cave  celltypes, mtypes, nucleus_svm    True
@@ -298,7 +298,12 @@ of a female *Drosophila*: ~25,000 typed neurons, ~20 M synapses. neuPrint,
   the volume, so `soma_x/y/z` is `NaN` for many neurons.
 - Has no `somaSide` field. The side is a suffix on `instance` (`DA1_lPN_R`), which
   connecto derives and normalises to `left`/`right`.
-- Has no `class` column, and connecto does not invent one.
+- Has no `class` column in neuPrint, and connecto does not invent one.
+- **`annotations="github"`** reads the
+  [annotations published with FlyWire's](https://github.com/flyconnectome/flywire_annotations),
+  which are still being corrected. They have the same types, and in addition cell classes,
+  hemilineages, and a side for 22,158 neurons instead of 19,281. For 29 neurons the two
+  disagree about the side. They only list the 25,397 neurons and not the fragments.
 - Rich ROI hierarchy (231 ROIs, nested — use `primary=True` for the non-overlapping set).
 
 ### `malecns` — male CNS

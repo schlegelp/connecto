@@ -22,6 +22,7 @@ __all__ = [
     "Cap",
     "BackendSpec",
     "AnnotationSource",
+    "EdgeFile",
     "SparseVolSource",
     "SupervoxelLookupSource",
     "DatasetSpec",
@@ -188,6 +189,25 @@ BACKEND_LIMITS: Mapping[str, frozenset[Cap]] = {
 
 
 @dataclass(frozen=True)
+class EdgeFile:
+    """Every edge of a release in one file, as published by its authors.
+
+    Belongs to one version seen through one backend, because it must give the same
+    weights as asking that backend. FlyWire's file does so for CAVE and not for
+    neuPrint, which counts another set of synapses. Compare them before adding one.
+    """
+
+    url: str  # a Feather file, or a CSV file in a .tar.gz
+    columns: tuple[str, str, str]  # what it calls `pre`, `post` and `weight`
+    size: str  # for a person deciding whether to download it
+    # Which neurons it covers, if not everything that the server does: "traced neurons".
+    # Most files leave out synapses with fragments that belong to no neuron.
+    partners: str = ""
+    member: str = ""  # path of the CSV file in the archive
+    split: bool = False  # has a row for each neuropil of a connection
+
+
+@dataclass(frozen=True)
 class BackendSpec:
     """How one backend serves one dataset.
 
@@ -242,6 +262,9 @@ class BackendSpec:
     edge_view: str | None = None  # pre-aggregated edges; much faster than synapses
     nucleus_table: str | None = None
     proofreading_table: str | None = None
+
+    # Version -> the file with all of its edges, for `edges(via="file")`.
+    edge_files: Mapping[str, EdgeFile] = field(default_factory=dict)
 
     # What the synapse table calls its confidence score. FlyWire says `cleft_score`;
     # FANC says plain `score`. Same concept, different column - so this is a name,
@@ -303,6 +326,7 @@ class BackendSpec:
             self, "missing_capabilities", frozenset(self.missing_capabilities)
         )
         object.__setattr__(self, "nt_columns", dict(self.nt_columns))
+        object.__setattr__(self, "edge_files", dict(self.edge_files))
         # A raw column may map only onto the canonical vocabulary. Caught here
         # because the alternative is an `nt` column whose values are a spelling
         # nobody else uses, discovered when a cross-dataset comparison finds no

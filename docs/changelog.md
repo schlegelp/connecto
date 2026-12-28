@@ -13,6 +13,21 @@ are listed under **Changed** rather than left for you to find.
 
 ## [Unreleased]
 
+### Added
+
+- `connectivity.edges(via="file")` reads all edges of a release from the file that its
+  authors publish. It is downloaded once. For hemibrain, the male CNS (v0.9, v1.0 and
+  v1.0.1) and FlyWire (783, through CAVE). Works for some neurons, too.
+- `EdgeFile` and `BackendSpec.edge_files`, to declare such a file for a dataset.
+- `Hemibrain(annotations="github")`, the annotations published with FlyWire's: cell classes,
+  hemilineages and more sides than neuPrint has.
+
+### Fixed
+
+- `FlyWire(annotations="public")` never got corrections that were published after the first
+  download. The file is now downloaded again when it has changed.
+- A download that fails is no longer blamed on the dataset's own server.
+
 ## [0.4.0] - 2026-12-28
 
 **If you use CAVE datasets, please update.** Queries with many results came back
