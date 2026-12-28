@@ -420,9 +420,9 @@ def normalize_annotations(
     side, _ = _derive("side", side_cols)
     if side is not None:
         if ds.spec.side_map:
-            side = side.map(
-                lambda v: ds.spec.side_map.get(v, pd.NA) if pd.notna(v) else pd.NA
-            )
+            # What a dataset lists are other spellings. These need no translation.
+            names = {s: s for s in SIDES} | ds.spec.side_map
+            side = side.map(lambda v: names.get(v, pd.NA) if pd.notna(v) else pd.NA)
         if "side" in df.columns and "side" not in side_cols:
             df = df.rename(columns={"side": "side_raw"})
         df["side"] = side
@@ -444,6 +444,11 @@ def normalize_annotations(
             df = df.rename(columns={canon: f"{canon}_raw"})
 
     soma_cols = fields.get("soma")
+    if soma_cols and len(soma_cols) == 1 and soma_cols[0] in df.columns:
+        # One column of "x,y,z"
+        xyz = df[soma_cols[0]].astype("string").str.split(",", expand=True)
+        soma_cols = ("soma_x", "soma_y", "soma_z")
+        df[list(soma_cols)] = xyz.reindex(columns=range(3)).to_numpy()
     if soma_cols and len(soma_cols) == 3:
         for axis, col in zip("xyz", soma_cols):
             if col in df.columns:

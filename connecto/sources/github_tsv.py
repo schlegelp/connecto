@@ -20,7 +20,7 @@ def github_freshness(source, version) -> str | None:
     """The server's fingerprint of the file, or None if it cannot be had.
 
     The files are read from the `main` branch, where corrections go in long after a
-    release. They used to be cached for good, so that nobody got to see one.
+    release.
     """
     try:
         r = requests.head(
@@ -34,21 +34,18 @@ def github_freshness(source, version) -> str | None:
 
 def fetch_github_tsv(source, ds, version) -> pd.DataFrame:
     url = source.location.format(version=version)
-    # Asked for only when there is no table of this content yet, so not an older copy
+    # Asked for only when there is no table of this content yet, so not an older copy.
+    # The table is what gets cached, so the file is not needed for long.
     path = cache.download(url, force=True)
 
     sep = "\t" if path.suffix in (".tsv", ".dat") or ".tsv" in url else ","
     df = pd.read_csv(path, sep=sep, low_memory=False)
+    path.unlink()
 
     if source.id_column in df.columns:
         df[source.id_column] = pd.to_numeric(
             df[source.id_column], errors="coerce"
         ).astype("Int64")
         df = df[df[source.id_column].notna()]
-
-    # "x,y,z" -> three columns that `fields` can point at, as for neuPrint
-    if "somaLocation" in df.columns:
-        xyz = df.pop("somaLocation").str.split(",", expand=True).astype("float64")
-        df[["soma_x", "soma_y", "soma_z"]] = xyz.to_numpy()
 
     return df.reset_index(drop=True)

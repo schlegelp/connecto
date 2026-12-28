@@ -158,8 +158,7 @@ def seatable_freshness(source, ds) -> str | None:
     re-downloading. When a source is several tables, the token folds in each of
     them, so an edit to *either* FlyWire table turns the cache over. Returns None
     when we simply can't ask (no seaserpent, no token, a SQL error): the caller then
-    falls back to the version-scoped key - i.e. today's behaviour - rather than
-    failing the query.
+    uses the newest copy it has, with a warning, rather than failing the query.
     """
     if not os.environ.get("SEATABLE_TOKEN"):
         return None

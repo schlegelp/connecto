@@ -10,6 +10,8 @@ never ``ds.connectivity.get()``.
 
 from __future__ import annotations
 
+import warnings
+
 import numpy as np
 import pandas as pd
 
@@ -160,7 +162,7 @@ class Annotations(_Namespace):
             say("already loaded this session.")
             return self._memo[memo_key]
 
-        from ..sources import cache_revision, freshness, is_cacheable
+        from ..sources import UNKNOWN, cache_revision, freshness, is_cacheable
 
         if not is_cacheable(src, version):
             say("downloading from remote (live, so never cached)...")
@@ -168,6 +170,18 @@ class Annotations(_Namespace):
             return table
 
         token = freshness(src, ds, version)
+        if token is UNKNOWN:
+            token = None
+            stored = _cache.CacheEntry(ds.name, version, f"annotations_{src.name}").latest()
+            if stored is not None:
+                warnings.warn(
+                    f"{ds.label}: could not check {_source_phrase(src)} for changes to the "
+                    f"{src.name!r} annotations. Using the copy from "
+                    f"{stored.written:%Y-%m-%d}.",
+                    stacklevel=4,
+                )
+                table = self._memo[memo_key] = stored.read()
+                return table
         key = _cache.CacheEntry(
             ds.name, version, f"annotations_{src.name}", src.location, token,
             cache_revision(src),
@@ -309,20 +323,21 @@ class Connectivity(_Namespace):
                 raise CapabilityError(
                     "`by_roi` and `rois` need `via=\"server\"`: files have no neuropils."
                 )
-            ids = None if x is None else ds.ids(x, version=version)
-            return read_edges(
-                ds, v, ids, upstream=upstream, downstream=downstream,
-                min_weight=min_weight, autapses=autapses,
-            )
-        if x is None:
+        elif x is None:
             raise ValueError(
                 "Say which neurons, or pass `via=\"file\"` to get the edges of all."
             )
-        ids = ds.ids(x, version=version)
-        if not len(ids):
+        ids = None if x is None else ds.ids(x, version=version)
+        if ids is not None and not len(ids):
             return schemas.normalize_edges(
                 pd.DataFrame(columns=["pre", "post", "weight"]), ds,
                 colmap={}, version=v, extra=extra,
+            )
+
+        if via == "file":
+            return read_edges(
+                ds, v, ids, upstream=upstream, downstream=downstream,
+                min_weight=min_weight, autapses=autapses,
             )
 
         by_roi = ds._resolve_opt("by_roi", by_roi if by_roi else UNSET,

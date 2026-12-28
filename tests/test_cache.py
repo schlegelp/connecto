@@ -174,7 +174,7 @@ def test_freshness_is_none_for_materialization_scoped_sources():
 
 
 def test_files_on_github_are_read_again_when_they_change(cache_root, monkeypatch):
-    """They are read from a branch, and used to be cached for good."""
+    """They are read from a branch, where corrections still go in."""
     from connecto.core.namespaces import Annotations
     from connecto.core.spec import AnnotationSource
     from connecto.sources import github_tsv
@@ -211,6 +211,24 @@ def test_files_on_github_are_read_again_when_they_change(cache_root, monkeypatch
     assert types() == ["X"]  # no sign of a change, so nothing is downloaded
     content["etag"] = "b"
     assert types() == ["Y"]
+
+    # If GitHub does not answer, the copy at hand is better than nothing
+    def no_answer(url, **kwargs):
+        raise github_tsv.requests.ConnectionError
+
+    monkeypatch.setattr(github_tsv.requests, "head", no_answer)
+    monkeypatch.setattr(github_tsv.cache, "download", None)
+    with pytest.warns(UserWarning, match="could not check .* Using the copy from 20"):
+        assert types() == ["Y"]
+
+
+def test_stopping_half_way_does_not_leave_half_a_file(tmp_path):
+    path = tmp_path / "table.feather"
+    with pytest.raises(KeyboardInterrupt):
+        with _cache.replacing(path) as part:
+            part.write_text("ha")
+            raise KeyboardInterrupt
+    assert not list(tmp_path.iterdir())
 
 
 def test_supersede_drops_its_own_family_but_no_other_kind(cache_root):

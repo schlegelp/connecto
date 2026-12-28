@@ -22,16 +22,18 @@ from .spec import EdgeFile
 __all__ = ["read_edges"]
 
 
-def read_edges(ds, version, ids=None, *, upstream=True, downstream=True, min_weight=1,
-               autapses=False) -> pd.DataFrame:
+def read_edges(
+    ds, version, ids, *, upstream, downstream, min_weight, autapses
+) -> pd.DataFrame:
     """``pre, post, weight`` of all neurons, or of ``ids``."""
     file = _find(ds, version)
     path = _fetch(ds, version, file)
     edges = _read(path, file, ids, upstream, downstream, min_weight, autapses)
 
     if ids is not None and file.partners:
-        found = [edges[c] for c, on in (("pre", downstream), ("post", upstream)) if on]
-        missing = len(np.setdiff1d(ids, pd.concat(found)))
+        sides = [c for c, on in (("pre", downstream), ("post", upstream)) if on]
+        found = np.concatenate([edges[c].unique() for c in sides])
+        missing = len(np.setdiff1d(ids, found))
         if missing:
             warnings.warn(
                 f"{missing:,} of {len(ids):,} neurons have no such edges in the file. It "
@@ -66,27 +68,23 @@ def _find(ds, version) -> EdgeFile:
 
 def _fetch(ds, version, file: EdgeFile) -> Path:
     """The local copy, as a Feather file with one row per connection."""
-    import pyarrow.feather as feather
-
     if not (file.member or file.split):
         return cache.download(file.url, size=file.size)
 
     # Work it out once and keep only the result
     entry = cache.CacheEntry(ds.name, version, "edge_file", file.url)
-    if not (entry.path.exists() and cache.enabled()):
+    if not entry.exists():
         raw = cache.download(file.url, size=file.size)
         if file.member:
             with tarfile.open(raw) as tar:
                 df = pd.read_csv(tar.extractfile(file.member), usecols=list(file.columns))
         else:
-            df = feather.read_feather(raw, columns=list(file.columns))
+            df = pd.read_feather(raw, columns=list(file.columns))
         if file.split:
             pre, post, weight = file.columns
             df = df.groupby([pre, post], as_index=False, sort=False)[weight].sum()
-        # Not in place, so that stopping half way does not leave half a file
-        part = entry.path.with_suffix(".part")
-        feather.write_feather(df, part)
-        part.replace(entry.path)
+        with cache.replacing(entry.path) as part:
+            df.to_feather(part)
         raw.unlink()
     return entry.path
 
@@ -95,8 +93,10 @@ def _read(path, file, ids, upstream, downstream, min_weight, autapses) -> pd.Dat
     import pyarrow as pa
     import pyarrow.dataset as pads
 
+    columns = {c: pads.field(raw) for c, raw in zip(("pre", "post", "weight"), file.columns)}
+    pre, post, weight = columns.values()
+
     # Filtered while reading, as the whole table can take gigabytes
-    pre, post, weight = (pads.field(c) for c in file.columns)
     keep = weight >= min_weight
     if not autapses:
         keep &= pre != post
@@ -105,11 +105,10 @@ def _read(path, file, ids, upstream, downstream, min_weight, autapses) -> pd.Dat
         sides = [c.isin(ids) for c, on in ((pre, downstream), (post, upstream)) if on]
         keep &= sides[0] if len(sides) == 1 else sides[0] | sides[1]
 
-    types = [pa.type_for_alias(schemas.EDGE_DTYPES[c]) for c in ("pre", "post", "weight")]
     table = pads.dataset(path, format="feather").to_table(
         columns={
-            name: column.cast(dtype)
-            for name, column, dtype in zip(("pre", "post", "weight"), (pre, post, weight), types)
+            c: column.cast(pa.type_for_alias(schemas.EDGE_DTYPES[c]))
+            for c, column in columns.items()
         },
         filter=keep,
     )

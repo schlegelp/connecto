@@ -74,7 +74,6 @@ _LHS = {"LHS": "left", "RHS": "right", "M": "center", "UNK": None}
 
 _NP = AnnotationSource("neuprint", "neuprint", id_column="bodyId")
 
-_FILES = "https://storage.googleapis.com"
 
 
 HEMIBRAIN = DatasetSpec(
@@ -113,7 +112,8 @@ HEMIBRAIN = DatasetSpec(
             "neuprint.janelia.org/hemibrain:v1.2.1",
             edge_files={
                 "hemibrain:v1.2.1": EdgeFile(
-                    f"{_FILES}/hemibrain/v1.2/hemibrain-v1.2-all-traced-adjacencies.tar.gz",
+                    "https://storage.googleapis.com/hemibrain/v1.2/"
+                    "hemibrain-v1.2-all-traced-adjacencies.tar.gz",
                     ("bodyId_pre", "bodyId_post", "weight"),
                     partners="traced neurons",
                     size="81 MB",
@@ -131,7 +131,12 @@ HEMIBRAIN = DatasetSpec(
             "https://raw.githubusercontent.com/flyconnectome/flywire_annotations/"
             "main/supplemental_files/Supplemental_file5_hemibrain_meta.csv",
             id_column="bodyId",
-            fields={"side": ("side",), "class": ("cell_class",), "status": ()},
+            fields={
+                "side": ("side",),
+                "class": ("cell_class",),
+                "soma": ("somaLocation",),
+                "status": (),
+            },
         ),
     ),
     fields={
@@ -143,7 +148,7 @@ HEMIBRAIN = DatasetSpec(
         "soma": ("soma_x", "soma_y", "soma_z"),
     },
     derive={"side_from_instance": ("instance", r"_([LRM])$")},
-    side_map=_LRM | {"left": "left", "right": "right", "center": "center"},
+    side_map=_LRM,
     voxel_size=(8, 8, 8),
     template_space="JRCFIB2018Fraw",
     # Also the one dataset that advertises its volume in `neuroglancerMeta`, so
@@ -193,7 +198,8 @@ MALECNS = DatasetSpec(
             "neuprint.janelia.org/male-cns:v1.0",
             edge_files={
                 f"male-cns:{v}": EdgeFile(
-                    f"{_FILES}/flyem-male-cns/{v}/connectome-data/flat-connectome/"
+                    f"https://storage.googleapis.com/flyem-male-cns/{v}/"
+                    "connectome-data/flat-connectome/"
                     f"connectome-weights-male-cns-{v}-minconf-0.5.feather",
                     ("body_pre", "body_post", "weight"),
                     size=size,

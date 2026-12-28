@@ -17,7 +17,7 @@ import pandas as pd
 
 from ..core.spec import MULTI_SEP, AnnotationSource
 
-__all__ = ["borrow", "cache_revision", "fetch", "freshness", "is_cacheable"]
+__all__ = ["UNKNOWN", "borrow", "cache_revision", "fetch", "freshness", "is_cacheable"]
 
 
 def cache_revision(source: AnnotationSource) -> str:
@@ -63,18 +63,23 @@ def borrow(ds, kind: str):
     return build(ds.spec, backend=kind)
 
 
-def freshness(source: AnnotationSource, ds, version) -> str | None:
-    """A token that changes when the source's content does, or None if we can't tell.
+#: From `freshness`: the source can change, and there is no telling whether it has.
+UNKNOWN = object()
+
+
+def freshness(source: AnnotationSource, ds, version):
+    """A token that changes when the source's content does.
 
     Folded into the annotation cache key so a *live* source (FlyTable, a re-curated
-    neuPrint) turns the cache over exactly when it is edited, while a frozen one
-    yields a stable token and caches forever. None means "the version already scopes
-    it": a CAVE table is frozen at its materialization. See :mod:`connecto.cache`.
+    neuPrint, a file on GitHub) turns the cache over exactly when it is edited, while a
+    frozen one yields a stable token and caches forever. None means "the version already
+    scopes it": a CAVE table is frozen at its materialization. ``UNKNOWN`` means that
+    the source could not be asked. See :mod:`connecto.cache`.
     """
     if source.kind == "seatable":
         from .seatable import seatable_freshness
 
-        return seatable_freshness(source, ds)
+        return seatable_freshness(source, ds) or UNKNOWN
     if source.kind == "neuprint":
         from .neuprint_source import neuprint_freshness
 
@@ -82,7 +87,7 @@ def freshness(source: AnnotationSource, ds, version) -> str | None:
     if source.kind == "github_tsv":
         from .github_tsv import github_freshness
 
-        return github_freshness(source, version)
+        return github_freshness(source, version) or UNKNOWN
     return None
 
 

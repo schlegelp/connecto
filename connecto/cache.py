@@ -12,10 +12,11 @@ is (see :func:`connecto.sources.freshness` and ``Annotations._table``):
   string are content-stable at a given version - the version in the key is enough,
   and a frozen dataset caches forever.
 * The **live** sources are not: FlyTable (SeaTable) is edited daily and is
-  independent of any materialization, and a neuPrint instance can be re-curated under
-  the same version tag. For those a *freshness token* joins the key - SeaTable's
-  ``COUNT(*)``/``MAX(_mtime)``, neuPrint's ``lastDatabaseEdit`` - so it turns over
-  exactly when the source does. ``CacheEntry.supersede`` then drops the file it
+  independent of any materialization, a neuPrint instance can be re-curated under the
+  same version tag, and a file on GitHub is read from a branch. For those a *freshness
+  token* joins the key - SeaTable's ``COUNT(*)``/``MAX(_mtime)``, neuPrint's
+  ``lastDatabaseEdit``, GitHub's ``ETag`` - so it turns over exactly when the source
+  does. ``CacheEntry.supersede`` then drops the file it
   replaced, so a live source keeps one entry, not one per edit.
 
 Frames are written as Feather, falling back to pickle for the ones Arrow cannot
@@ -37,11 +38,16 @@ import hashlib
 import os
 import re
 import shutil
+from contextlib import contextmanager
+from copy import copy
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlparse
 
 import pandas as pd
 import requests
+
+from .exceptions import ConnectoError
 
 __all__ = ["cache_dir", "clear", "size", "enabled", "CacheEntry", "download"]
 
@@ -127,6 +133,22 @@ class CacheEntry:
     def exists(self) -> bool:
         return self._hit() is not None
 
+    def latest(self) -> CacheEntry | None:
+        """The newest entry in the family, under whichever freshness token, or None."""
+        d, prefix = self._family
+        files = [f for f in d.glob(f"{prefix}*") if f.suffix in (".feather", ".pkl")]
+        if not files or not enabled():
+            return None
+        entry = copy(self)
+        newest = max(files, key=lambda f: f.stat().st_mtime)
+        entry.path = newest.with_suffix(".feather")
+        entry._pickle = newest.with_suffix(".pkl")
+        return entry
+
+    @property
+    def written(self) -> datetime:
+        return datetime.fromtimestamp(self._hit().stat().st_mtime)
+
     def read(self) -> pd.DataFrame:
         hit = self._hit()
         return pd.read_pickle(hit) if hit.suffix == ".pkl" else pd.read_feather(hit)
@@ -137,7 +159,8 @@ class CacheEntry:
         # Feather can't round-trip a non-default index; reset it for both formats.
         df = df.reset_index(drop=True)
         try:
-            df.to_feather(self.path)
+            with replacing(self.path) as part:
+                df.to_feather(part)
             self._pickle.unlink(missing_ok=True)  # one canonical copy per key
         except Exception:
             # Feather can't hold this frame - an object column of mixed type, say.
@@ -145,42 +168,63 @@ class CacheEntry:
             # re-downloads every call). A failure to cache must never fail the query.
             self.path.unlink(missing_ok=True)
             try:
-                df.to_pickle(self._pickle)
+                with replacing(self._pickle) as part:
+                    df.to_pickle(part)
             except Exception:
                 self._pickle.unlink(missing_ok=True)
         return df
 
 
+@contextmanager
+def replacing(path: Path):
+    """Write to the path this yields, which becomes ``path`` only if all goes well.
+
+    So stopping half way does not leave half a file that looks like a whole one.
+    """
+    part = path.with_suffix(path.suffix + ".part")
+    try:
+        yield part
+        part.replace(path)
+    finally:
+        part.unlink(missing_ok=True)
+
+
 def download(
     url: str, *, force: bool = False, verbose: bool = True, size: str = ""
 ) -> Path:
-    """Download a URL into the cache and return the local path.
+    """Download a public URL into the cache and return the local path.
 
     The filename is derived from a hash of the *whole* URL, not its basename, so
     two sources that both serve ``annotations.tsv`` don't collide. ``size`` is only
     mentioned to the user.
     """
-    from .servers import upstream_errors
+    from .servers import server_errors
 
-    suffix = "".join(Path(urlparse(url).path).suffixes[-1:]) or ".dat"
-    fp = cache_dir("_http") / f"{_hash(url)}{suffix}"
+    parsed = urlparse(url)
+    fp = cache_dir("_http") / f"{_hash(url)}{Path(parsed.path).suffix or '.dat'}"
 
     if fp.exists() and not force and enabled():
         return fp
 
     if verbose:
-        print(f"Caching {Path(urlparse(url).path).name} from {urlparse(url).netloc}"
-              f"{f' ({size})' if size else ''}...", end=" ", flush=True)
+        note = f" ({size})" if size else ""
+        print(f"Caching {Path(parsed.path).name} from {parsed.netloc}{note}...",
+              end=" ", flush=True)
 
-    # Named after the host, so that a failure is not blamed on the dataset's own server
-    with upstream_errors(urlparse(url).netloc):
-        with requests.get(url, allow_redirects=True, stream=True, timeout=60) as r:
-            r.raise_for_status()
-            tmp = fp.with_suffix(fp.suffix + ".part")
-            with open(tmp, "wb") as f:  # binary: text mode corrupts anything else
-                for chunk in r.iter_content(chunk_size=1 << 20):
-                    f.write(chunk)
-            tmp.replace(fp)
+    # Errors name the host, as it is not the server of the dataset. And there are no
+    # logins here, so a refusal is not about anybody's token.
+    with (
+        server_errors(parsed.netloc),
+        requests.get(url, allow_redirects=True, stream=True, timeout=60) as r,
+    ):
+        if 400 <= r.status_code < 500:
+            raise ConnectoError(
+                f"{parsed.netloc} does not hand out this file (HTTP {r.status_code}): {url}"
+            )
+        r.raise_for_status()
+        with replacing(fp) as part, open(part, "wb") as f:  # text mode would corrupt it
+            for chunk in r.iter_content(chunk_size=1 << 20):
+                f.write(chunk)
 
     if verbose:
         print("Done.")

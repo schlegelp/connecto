@@ -69,6 +69,8 @@ def test_all_edges(dataset, kind):
     assert edges.attrs["connecto"]["partners"] == "all"
     assert as_dict(ds.connectivity.edges(via="file", min_weight=2)) == {(1, 2): 5, (1, 3): 2}
     assert (3, 3) in as_dict(ds.connectivity.edges(via="file", autapses=True))
+    if kind == "archive":
+        assert len(downloads) == 1  # unpacked once
 
 
 def test_edges_of_some_neurons(dataset):
@@ -81,13 +83,6 @@ def test_edges_of_some_neurons(dataset):
     assert edges(2, upstream=False) == {(2, 1)}
     assert edges(2, downstream=False) == {(1, 2), (4, 2)}
     assert edges([3, 4]) == {(1, 3), (4, 2)}
-
-
-def test_archives_are_unpacked_once(dataset):
-    ds, downloads = dataset("archive")
-    for _ in range(2):
-        ds.connectivity.edges(via="file")
-    assert len(downloads) == 1
 
 
 def test_connections_split_by_neuropil_are_summed(dataset):
@@ -119,6 +114,7 @@ def test_what_cannot_be_asked_of_a_file(dataset):
         ds.connectivity.edges()
     with pytest.raises(ValueError, match="`via`"):
         ds.connectivity.edges(1, via="disk")
+    assert ds.connectivity.edges([], via="file").empty  # a type nobody has, say
     assert not downloads
 
 
@@ -143,6 +139,21 @@ def test_a_failed_download_names_the_host(tmp_path, monkeypatch):
     monkeypatch.setattr(_cache.requests, "get", get)
     with pytest.raises(co.ConnectoServerError, match="files.example.org"):
         _cache.download("https://files.example.org/edges.feather")
+
+
+def test_a_refused_download_is_not_blamed_on_a_token(tmp_path, monkeypatch):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    from connecto.servers import upstream_errors
+
+    monkeypatch.setattr(_cache, "CACHE_ROOT", tmp_path)
+    refused = nullcontext(SimpleNamespace(status_code=403))
+    monkeypatch.setattr(_cache.requests, "get", lambda *a, **k: refused)
+    with pytest.raises(co.ConnectoError, match="example.org .*403") as e:
+        with upstream_errors("neuprint"):
+            _cache.download("https://files.example.org/edges.feather")
+    assert not isinstance(e.value, co.ConnectoAuthError)
 
 
 def test_hemibrain_annotations_from_github(tmp_path, monkeypatch):

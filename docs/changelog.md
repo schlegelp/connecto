@@ -26,7 +26,11 @@ are listed under **Changed** rather than left for you to find.
 
 - `FlyWire(annotations="public")` never got corrections that were published after the first
   download. The file is now downloaded again when it has changed.
+- If SeaTable cannot be asked whether annotations have changed, the copy in the cache is
+  used, with a warning. It used to be ignored, and the query failed. The same goes for
+  GitHub.
 - A download that fails is no longer blamed on the dataset's own server.
+- Stopping while something is being cached no longer leaves half a file behind.
 
 ## [0.4.0] - 2026-12-28
 
