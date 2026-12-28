@@ -10,6 +10,7 @@ from __future__ import annotations
 import tarfile
 import warnings
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import numpy as np
 import pandas as pd
@@ -68,24 +69,25 @@ def _find(ds, version) -> EdgeFile:
 
 def _fetch(ds, version, file: EdgeFile) -> Path:
     """The local copy, as a Feather file with one row per connection."""
+    entry = cache.CacheEntry(ds.name, version, "edge_file", file.url)
+    if entry.exists():
+        return entry.path
     if not (file.member or file.split):
-        return cache.download(file.url, size=file.size)
+        return cache.download(file.url, entry.path, size=file.size)
 
     # Work it out once and keep only the result
-    entry = cache.CacheEntry(ds.name, version, "edge_file", file.url)
-    if not entry.exists():
-        raw = cache.download(file.url, size=file.size)
+    with TemporaryDirectory(dir=entry.path.parent) as folder:
+        raw = cache.download(file.url, Path(folder) / "edges", size=file.size)
         if file.member:
             with tarfile.open(raw) as tar:
                 df = pd.read_csv(tar.extractfile(file.member), usecols=list(file.columns))
         else:
             df = pd.read_feather(raw, columns=list(file.columns))
-        if file.split:
-            pre, post, weight = file.columns
-            df = df.groupby([pre, post], as_index=False, sort=False)[weight].sum()
-        with cache.replacing(entry.path) as part:
-            df.to_feather(part)
-        raw.unlink()
+    if file.split:
+        pre, post, weight = file.columns
+        df = df.groupby([pre, post], as_index=False, sort=False)[weight].sum()
+    with cache.replacing(entry.path) as part:
+        df.to_feather(part)
     return entry.path
 
 

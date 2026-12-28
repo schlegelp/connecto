@@ -186,11 +186,9 @@ def test_files_on_github_are_read_again_when_they_change(cache_root, monkeypatch
             headers={"ETag": content["etag"]}, raise_for_status=lambda: None
         )
 
-    def download(url, *, force=False):
-        assert force  # or the file from before would be read
-        path = cache_root / "file.csv"
-        path.write_text(content["rows"])
-        return path
+    def download(url, to):
+        to.write_text(content["rows"])
+        return to
 
     monkeypatch.setattr(github_tsv.requests, "head", head)
     monkeypatch.setattr(github_tsv.cache, "download", download)
@@ -336,3 +334,33 @@ def test_edges_cached_before_the_fix_are_not_used(cache_root):
     new = _cache.CacheEntry("ds", "v1", "edges", "ids", 1, CACHE_REVISION)
     olds = [_cache.CacheEntry("ds", "v1", "edges", "ids", w) for w in range(1, 1000)]
     assert new.path not in {old.path for old in olds}
+
+
+def test_the_copy_at_hand_has_to_be_of_the_same_table(cache_root, monkeypatch):
+    """A source can move, and then an old copy is not an old version of the new one."""
+    import connecto.sources as sources
+    from connecto.core.namespaces import Annotations
+    from connecto.core.spec import AnnotationSource
+
+    class DS:
+        name = label = "ds"
+
+        def _fetch_annotations(self, source, version):
+            return pd.DataFrame({"from": [source.location]})
+
+    def read(location):
+        src = AnnotationSource("public", "github_tsv", location)
+        return Annotations(DS())._table(src, "v1")["from"].tolist()
+
+    monkeypatch.setattr(sources, "freshness", lambda *args: "token")
+    assert read("a") == ["a"]
+    monkeypatch.setattr(sources, "freshness", lambda *args: sources.UNKNOWN)
+    assert read("b") == ["b"]
+
+
+def test_two_writers_do_not_get_in_each_others_way(tmp_path):
+    path = tmp_path / "table"
+    with _cache.replacing(path) as a, _cache.replacing(path) as b:
+        a.write_text("same")
+        b.write_text("same")
+    assert path.read_text() == "same" and list(tmp_path.iterdir()) == [path]

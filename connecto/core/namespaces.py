@@ -173,8 +173,8 @@ class Annotations(_Namespace):
         token = freshness(src, ds, version)
         unknown = token is UNKNOWN
         key = _cache.CacheEntry(
-            ds.name, version, f"annotations_{src.name}", src.location,
-            None if unknown else token, cache_revision(src),
+            ds.name, version, f"annotations_{src.name}", src.location, None,
+            cache_revision(src), token=None if unknown else token,
         )
         if unknown and (stored := key.latest()) is not None:
             date = datetime.fromtimestamp(stored.stat().st_mtime)

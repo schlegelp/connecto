@@ -23,6 +23,11 @@ are listed under **Changed** rather than left for you to find.
 - `Hemibrain(annotations="github")`, the annotations published with FlyWire's: cell classes,
   hemilineages and more sides than neuPrint has.
 
+### Changed
+
+- `cache.download(url, to)` takes the path to write to, and no longer keeps files in a
+  folder shared by all datasets. `cache.clear("flywire")` could not remove those.
+
 ### Fixed
 
 - `FlyWire(annotations="public")` never got corrections that were published after the first

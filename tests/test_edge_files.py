@@ -29,9 +29,8 @@ def dataset(tmp_path, monkeypatch):
     def make(kind="feather", raw=RAW, **kwargs):
         downloads = []
 
-        def download(url, *, size=""):
+        def download(url, path, *, size=""):
             downloads.append(url)
-            path = tmp_path / "download"
             if kind == "feather":
                 raw.to_feather(path)
             else:
@@ -69,8 +68,9 @@ def test_all_edges(dataset, kind):
     assert edges.attrs["connecto"]["partners"] == "all"
     assert as_dict(ds.connectivity.edges(via="file", min_weight=2)) == {(1, 2): 5, (1, 3): 2}
     assert (3, 3) in as_dict(ds.connectivity.edges(via="file", autapses=True))
-    if kind == "archive":
-        assert len(downloads) == 1  # unpacked once
+    assert len(downloads) == 1
+    _cache.clear("hemibrain")
+    assert _cache.size() == 0
 
 
 def test_edges_of_some_neurons(dataset):
@@ -138,7 +138,7 @@ def test_a_failed_download_names_the_host(tmp_path, monkeypatch):
 
     monkeypatch.setattr(_cache.requests, "get", get)
     with pytest.raises(co.ConnectoServerError, match="files.example.org"):
-        _cache.download("https://files.example.org/edges.feather")
+        _cache.download("https://files.example.org/edges", tmp_path / "edges")
 
 
 def test_a_refused_download_is_not_blamed_on_a_token(tmp_path, monkeypatch):
@@ -152,20 +152,21 @@ def test_a_refused_download_is_not_blamed_on_a_token(tmp_path, monkeypatch):
     monkeypatch.setattr(_cache.requests, "get", lambda *a, **k: refused)
     with pytest.raises(co.ConnectoError, match="example.org .*403") as e:
         with upstream_errors("neuprint"):
-            _cache.download("https://files.example.org/edges.feather")
+            _cache.download("https://files.example.org/edges", tmp_path / "edges")
     assert not isinstance(e.value, co.ConnectoAuthError)
 
 
-def test_hemibrain_annotations_from_github(tmp_path, monkeypatch):
+def test_hemibrain_annotations_from_github(monkeypatch):
     from connecto.core.schemas import normalize_annotations
     from connecto.sources import github_tsv
 
-    path = tmp_path / "meta.csv"
-    path.write_text(
+    text = (
         "bodyId,instance,type,cell_class,side,somaLocation\n"
         '1,A_R,A,CX,left,"10,20,30"\n2,B_L,B,,none,\n3,C_L,C,,right,\n'
     )
-    monkeypatch.setattr(github_tsv.cache, "download", lambda url, force: path)
+    monkeypatch.setattr(
+        github_tsv.cache, "download", lambda url, to: to.write_text(text) and to
+    )
     ds = co.Hemibrain(annotations="github")
     src = ds._annotation_source
     ann = normalize_annotations(

@@ -8,6 +8,9 @@ to a CAVE filter and must be resolved client-side - see
 
 from __future__ import annotations
 
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
 import pandas as pd
 import requests
 
@@ -35,13 +38,10 @@ def github_freshness(source, version):
 
 def fetch_github_tsv(source, ds, version) -> pd.DataFrame:
     url = source.location.format(version=version)
-    # Asked for only when there is no table of this content yet, so not an older copy.
-    # The table is what gets cached, so the file is not needed for long.
-    path = cache.download(url, force=True)
-
-    sep = "\t" if path.suffix in (".tsv", ".dat") or ".tsv" in url else ","
-    df = pd.read_csv(path, sep=sep, low_memory=False)
-    path.unlink()
+    # The table is what gets cached, not the file
+    with TemporaryDirectory() as folder:
+        path = cache.download(url, Path(folder) / "table")
+        df = pd.read_csv(path, sep="," if ".csv" in url else "\t", low_memory=False)
 
     if source.id_column in df.columns:
         df[source.id_column] = pd.to_numeric(

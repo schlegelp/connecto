@@ -3,7 +3,6 @@
 Layout::
 
     ~/.connecto/cache/<dataset>/<version>/<kind>_<hash>.feather
-    ~/.connecto/cache/_http/<sha1(url)>.<ext>
 
 Staleness is handled by what goes into the key, and that differs by what the source
 is (see :func:`connecto.sources.freshness` and ``Annotations._table``):
@@ -41,6 +40,7 @@ import shutil
 from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlparse
+from uuid import uuid4
 
 import pandas as pd
 import requests
@@ -84,9 +84,12 @@ class CacheEntry:
     ``read``/``exists`` prefer whichever is present (Feather first).
     """
 
-    def __init__(self, dataset: str, version, kind: str, *key_parts):
+    def __init__(self, dataset: str, version, kind: str, *key_parts, token=None):
         d = cache_dir(dataset, str(version))
-        stem = d / f"{kind}_{_hash(*key_parts)}"
+        # The token comes last and on its own, so that copies of the same thing from
+        # different times can be told from copies of something else.
+        self._stem = f"{kind}_{_hash(*key_parts)}"
+        stem = d / (self._stem if token is None else f"{self._stem}_{_hash(token)}")
         self.path = Path(f"{stem}.feather")
         self._pickle = Path(f"{stem}.pkl")
         self._family = (d, f"{kind}_")
@@ -120,11 +123,13 @@ class CacheEntry:
         return self._hit() is not None
 
     def latest(self) -> Path | None:
-        """The newest file in the family, under whichever freshness token, or None."""
+        """The newest copy, under whichever freshness token, or None."""
         if not enabled():
             return None
-        d, prefix = self._family
-        files = [f for f in d.glob(f"{prefix}*") if f.suffix in (".feather", ".pkl")]
+        files = [
+            f for f in self.path.parent.glob(f"{self._stem}*")
+            if f.suffix in (".feather", ".pkl")
+        ]
         return max(files, key=lambda f: f.stat().st_mtime, default=None)
 
     def read(self, path: Path | None = None) -> pd.DataFrame:
@@ -157,9 +162,10 @@ class CacheEntry:
 def replacing(path: Path):
     """Write to the path this yields, which becomes ``path`` only if all goes well.
 
-    So stopping half way does not leave half a file that looks like a whole one.
+    So stopping half way does not leave half a file that looks like a whole one, and
+    two processes that write the same file do not get in each other's way.
     """
-    part = path.with_suffix(path.suffix + ".part")
+    part = path.with_name(f"{path.name}.{uuid4().hex[:8]}.part")
     try:
         yield part
         part.replace(path)
@@ -167,26 +173,14 @@ def replacing(path: Path):
         part.unlink(missing_ok=True)
 
 
-def download(
-    url: str, *, force: bool = False, verbose: bool = True, size: str = ""
-) -> Path:
-    """Download a public URL into the cache and return the local path.
-
-    The filename is derived from a hash of the *whole* URL, not its basename, so
-    two sources that both serve ``annotations.tsv`` don't collide. ``size`` is only
-    mentioned to the user.
-    """
+def download(url: str, to: Path, *, verbose: bool = True, size: str = "") -> Path:
+    """Download a public URL to a file. ``size`` is only mentioned to the user."""
     from .servers import server_errors
 
     parsed = urlparse(url)
-    fp = cache_dir("_http") / f"{_hash(url)}{Path(parsed.path).suffix or '.dat'}"
-
-    if fp.exists() and not force and enabled():
-        return fp
-
     if verbose:
         note = f" ({size})" if size else ""
-        print(f"Caching {Path(parsed.path).name} from {parsed.netloc}{note}...",
+        print(f"Downloading {Path(parsed.path).name} from {parsed.netloc}{note}...",
               end=" ", flush=True)
 
     # Errors name the host, as it is not the server of the dataset. And there are no
@@ -200,13 +194,13 @@ def download(
                 f"{parsed.netloc} does not hand out this file (HTTP {r.status_code}): {url}"
             )
         r.raise_for_status()
-        with replacing(fp) as part, open(part, "wb") as f:  # text mode would corrupt it
+        with replacing(to) as part, open(part, "wb") as f:  # text mode would corrupt it
             for chunk in r.iter_content(chunk_size=1 << 20):
                 f.write(chunk)
 
     if verbose:
         print("Done.")
-    return fp
+    return to
 
 
 def clear(dataset: str | None = None):
