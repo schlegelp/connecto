@@ -56,7 +56,12 @@ from .core import (  # noqa: E402
     list_datasets,
     register,
 )
-from .core.spec import AnnotationSource, BackendSpec, EdgeFile, Publication  # noqa: E402
+from .core.spec import (  # noqa: E402
+    AnnotationSource,
+    BackendSpec,
+    EdgeFile,
+    Publication,
+)
 from .datasets import (  # noqa: E402
     BANC,
     CAVE,
