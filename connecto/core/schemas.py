@@ -89,6 +89,8 @@ def stamp(df: pd.DataFrame, ds, *, query: str, version=None, raw_columns=None):
         "version": str(version) if version is not None else None,
         "version_timestamp": getattr(version, "timestamp", None),
         "query": query,
+        # Which of the dataset's synapses, if it has more than one set
+        "synapses": getattr(getattr(ds, "spec", None), "synapses", "") or None,
         "fetched": datetime.now(UTC),
         "raw_columns": list(raw_columns) if raw_columns is not None else None,
     }
@@ -343,6 +345,7 @@ def normalize_annotations(
     fields: dict[str, tuple[str, ...]] | None = None,
     version=None,
     units: str = "nm",
+    position_units: str | None = None,
 ) -> pd.DataFrame:
     """Add canonical columns to an annotation frame; keep every raw column.
 
@@ -420,9 +423,9 @@ def normalize_annotations(
     side, _ = _derive("side", side_cols)
     if side is not None:
         if ds.spec.side_map:
-            side = side.map(
-                lambda v: ds.spec.side_map.get(v, pd.NA) if pd.notna(v) else pd.NA
-            )
+            # What a dataset lists are other spellings. These need no translation.
+            names = {s: s for s in SIDES} | ds.spec.side_map
+            side = side.map(lambda v: names.get(v, pd.NA) if pd.notna(v) else pd.NA)
         if "side" in df.columns and "side" not in side_cols:
             df = df.rename(columns={"side": "side_raw"})
         df["side"] = side
@@ -448,7 +451,7 @@ def normalize_annotations(
         for axis, col in zip("xyz", soma_cols):
             if col in df.columns:
                 df[f"soma_{axis}"] = pd.to_numeric(df[col], errors="coerce")
-        df = _rescale(df, ("soma_",), ds, units)
+        df = _rescale(df, ("soma_",), ds, units, have=position_units)
 
     df = _coerce(df, ANNOTATION_DTYPES)
 

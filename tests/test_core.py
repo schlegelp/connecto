@@ -155,7 +155,8 @@ def test_capability_matrix_covers_every_dataset():
     # The promises the specs make. Note the matrix has a row per *door*, not per
     # dataset - see test_a_capability_belongs_to_a_backend_not_a_dataset.
     fw = _row(m, "flywire", "cave")
-    assert fw["nt_per_synapse"]
+    assert _row(m, "malecns", "neuprint")["nt_per_synapse"]
+    assert not fw["nt_per_synapse"]  # only its older synapses have them
     assert not _row(m, "microns", "cave")["nt_per_synapse"]
     assert not fw["live"]  # frozen public release
     assert _row(m, "flywire-production", "cave")["live"]
@@ -186,9 +187,8 @@ def test_a_capability_belongs_to_a_backend_not_a_dataset():
     cave = spec.capabilities_for("cave")
     neuprint = spec.capabilities_for("neuprint")
 
-    # The narrow door: no supervoxels, no edit history, and - the one that would
-    # otherwise bite silently - no per-synapse transmitters in this copy.
-    for cap in (Cap.CHUNKEDGRAPH, Cap.PROOFREADING, Cap.NT_PER_SYNAPSE):
+    # The narrow door: no supervoxels and no edit history.
+    for cap in (Cap.CHUNKEDGRAPH, Cap.PROOFREADING):
         assert cap in cave
         assert cap not in neuprint
 

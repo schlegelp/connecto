@@ -30,8 +30,14 @@ from connecto.core.spec import Cap
 pytestmark = pytest.mark.network
 
 # Every (dataset, backend) pair that has declared example neurons to test against.
+# FlyWire's older synapses, too: only they have scores and transmitters.
 TESTABLE = [
-    (s, b.kind) for s in REGISTRY.values() if s.example_ids for b in s.backends
+    (s, b.kind)
+    for registered in REGISTRY.values()
+    for s in (registered, *registered.with_other_synapses)
+    if s.example_ids
+    for b in s.backends
+    if Cap.CONNECTIVITY in s.capabilities_for(b.kind)
 ]
 
 
@@ -41,7 +47,7 @@ def _build(spec, backend=None):
     return build(spec, backend=backend)
 
 
-@pytest.fixture(scope="module", params=TESTABLE, ids=lambda p: f"{p[0].name}-{p[1]}")
+@pytest.fixture(scope="module", params=TESTABLE, ids=lambda p: "-".join(filter(None, (p[0].name, p[1], p[0].synapses))))
 def ds(request):
     spec, backend = request.param
     return _build(spec, backend=backend)
@@ -428,7 +434,8 @@ def test_live_queries_rejected_on_frozen_releases(ds):
 
 # ------------------------------------------------------- the cross-backend claim
 
-def test_banc_backends_agree():
+@pytest.mark.parametrize("name", ["banc", "flywire"])
+def test_backends_agree(name):
     """The normalisation is real, not aspirational.
 
     BANC is served by CAVE (materialization 888) and by neuPrint (banc:v888) -
@@ -439,8 +446,10 @@ def test_banc_backends_agree():
     This is what caught the autapse divergence: CAVE's synapse table contains
     self-connections and neuPrint's simply does not, so the same neuron had
     different connectivity depending on which backend you asked.
+
+    FlyWire's two disagreed until both used the newer synapses.
     """
-    spec = co.get_spec("banc")
+    spec = co.get_spec(name)
     ids = spec.example_ids
 
     cave = _build(spec, backend="cave").connectivity.edges(ids)
@@ -450,6 +459,33 @@ def test_banc_backends_agree():
     neuprint = neuprint.sort_values(["pre", "post"]).reset_index(drop=True)
 
     pd.testing.assert_frame_equal(cave, neuprint, check_like=True)
+
+
+@pytest.mark.parametrize("option", [{"rois": ["LH_R"]}, {"by_roi": True}])
+def test_backends_agree_on_neuropils(option):
+    """neuPrint's own `rois=` gives the weight in all neuropils, not in those."""
+    spec = co.get_spec("flywire")
+    cave, neuprint = (
+        _build(spec, backend=b).connectivity.edges(spec.example_ids, **option)
+        for b in ("cave", "neuprint")
+    )
+    keys = [c for c in cave if c != "weight"]
+    if "roi" in keys:  # the two have different names for "in none of them"
+        cave, neuprint = (e[e["roi"].isin(set(cave["roi"]) & set(neuprint["roi"]))]
+                          for e in (cave, neuprint))
+    cave, neuprint = (
+        e.astype({k: str for k in keys}).sort_values(keys, ignore_index=True)
+        for e in (cave, neuprint)
+    )
+    pd.testing.assert_frame_equal(cave, neuprint, check_like=True)
+
+
+def test_no_synapse_is_given_twice(ds):
+    """Those between two of the neurons are found from either side."""
+    if Cap.SYNAPSES not in ds.capabilities:
+        pytest.skip("no synapses")
+    syn = ds.connectivity.synapses(ds.spec.example_ids)
+    assert not syn.drop(columns="id").duplicated().any()
 
 
 @pytest.mark.parametrize("name", ["banc", "flywire"])

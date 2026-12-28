@@ -79,6 +79,7 @@ BANC_SPEC = DatasetSpec(
             # instead, so `transmitters=True` returns the same synapses as
             # `transmitters=False` - the unpredicted ones just have a null `nt`.
             nt_table="synapses_v2_nt_prediction_5_human_readable",
+            missing_capabilities={Cap.ROI_CONN},  # nothing says where a synapse is
         ),
         # Same snapshot, far quicker, and it ships an ROI hierarchy that the CAVE
         # datastack has no equivalent of.
@@ -98,7 +99,7 @@ BANC_SPEC = DatasetSpec(
             # the *identical* T-bar bounding box, to the nanometre. Scaling it by the
             # voxel size again put every synapse 4-45x out. Nothing caught it: BANC's
             # neuPrint door has no segmentation, so the T-bar round-trip test cannot
-            # run there. `test_banc_backends_agree` compares the positions instead.
+            # run there. `test_backends_agree` compares the positions instead.
             position_units="nm",
             missing_capabilities={
                 Cap.SKELETONS,      # no skeleton store on this server (yet)

@@ -9,13 +9,14 @@ from __future__ import annotations
 
 import functools
 import logging
+import warnings
 from datetime import UTC
 
 import numpy as np
 import pandas as pd
 
 from ...core import schemas
-from ...core.dataset import Dataset, namespace
+from ...core.dataset import Dataset, how_to_build, namespace
 from ...core.namespaces import (
     Annotations,
     Connectivity,
@@ -124,7 +125,10 @@ class CAVEDataset(Dataset):
         # caveclient only maps the image for "raw"/"cloudvolume".
         return self.client.info.image_source(format_for="raw")
 
-    _edge_cache_revision = CACHE_REVISION
+    @property
+    def _edge_cache_revision(self) -> str:
+        # FlyWire has two sets of synapses, and may change which one it uses
+        return f"{CACHE_REVISION}:{self._backend.synapse_table}"
 
     _edge_colmap = {"pre": "pre_pt_root_id", "post": "post_pt_root_id", "weight": "n_syn", "roi": "neuropil"}
     _SYNAPSE_COLMAP = {
@@ -219,16 +223,22 @@ class CAVEDataset(Dataset):
 
     # -------------------------------------------------------------- connectivity
 
-    @property
-    def _synapse_source(self) -> tuple[str, bool]:
+    def _synapse_source(self, version) -> tuple[str, bool]:
         """(name, is_view) of the table/view holding synapses."""
         b = self._backend
-        if b.synapse_table:
-            # Curated views (FlyWire's valid_synapses_nt_np_v6) are already
-            # score-filtered and neuropil-annotated; prefer them.
-            if b.synapse_table in _list_views(self.client):
-                return b.synapse_table, True
-            return b.synapse_table, False
+        if version.is_live and b.synapse_table:  # views exist only for versions
+            return b.live_synapse_table or b.synapse_table, False
+        if name := b.synapse_table:
+            if name in _list(self.client, "tables", version):
+                return name, False
+            if name in _list(self.client, "views", version):
+                return name, True
+            calls = [how_to_build(s) for s in self.spec.with_other_synapses]
+            hint = f" There may be others: {', '.join(calls)}." if calls else ""
+            raise CapabilityError(
+                f"{self.label}: its synapses {name!r} do not exist at version "
+                f"{version}.{hint}"
+            )
         table = self.client.materialize.synapse_table
         if not table:
             raise CapabilityError(
@@ -252,7 +262,7 @@ class CAVEDataset(Dataset):
 
         # Fast path: a pre-aggregated edge view (FlyWire's valid_connection_v2).
         # Orders of magnitude cheaper than pulling every synapse and grouping.
-        if b.edge_view and not by_roi:
+        if b.edge_view and not by_roi and rois is None:
             df = self._query(
                 b.edge_view,
                 is_view=True,
@@ -266,7 +276,8 @@ class CAVEDataset(Dataset):
         # General path: aggregate synapses.
         syn = self._fetch_synapses(
             pre, post, version, min_score=None, transmitters=False, rois=rois,
-            columns=["pre_pt_root_id", "post_pt_root_id"] + (["neuropil"] if by_roi else []),
+            columns=["pre_pt_root_id", "post_pt_root_id"]
+            + (["neuropil"] if by_roi or rois is not None else []),
         )
         group = ["pre_pt_root_id", "post_pt_root_id"] + (["neuropil"] if by_roi else [])
         group = [g for g in group if g in syn.columns]
@@ -279,7 +290,13 @@ class CAVEDataset(Dataset):
     def _fetch_synapses(
         self, pre, post, version, *, min_score=None, transmitters=False, rois=None, columns=None
     ) -> pd.DataFrame:
-        name, is_view = self._synapse_source
+        name, is_view = self._synapse_source(version)
+        if name == self._backend.live_synapse_table and (
+            rois is not None or "neuropil" in (columns or ())
+        ):
+            raise CapabilityError(
+                f"{self.label}: live synapses have no neuropils. Pin a version to get them."
+            )
 
         filters = {}
         if pre is not None:
@@ -308,8 +325,17 @@ class CAVEDataset(Dataset):
                 )
             df = df[df[score] >= min_score]
 
-        if rois is not None and "neuropil" in df.columns:
-            df = df[df["neuropil"].isin(np.atleast_1d(rois))]
+        if rois is not None:
+            if "neuropil" not in df.columns:
+                raise CapabilityError(f"{self.label}: its synapses {name!r} have no neuropils.")
+            inside = df["neuropil"].isin(rois)
+            if len(df) and not inside.any():
+                have = ", ".join(sorted(df["neuropil"].dropna().unique()))
+                warnings.warn(
+                    f"None of these synapses are in {', '.join(rois)}. They are in: {have}.",
+                    stacklevel=5,
+                )
+            df = df[inside]
 
         if transmitters:
             df = self._add_transmitters(df, version, filters)
@@ -331,7 +357,7 @@ class CAVEDataset(Dataset):
 
         nt = self._query(
             b.nt_table,
-            is_view=b.nt_table in _list_views(self.client),
+            is_view=b.nt_table in _list(self.client, "views", version),
             row_id=_NT_TABLE_COLMAP["id"],
             filter_in_dict=filters or None,
             select_columns=list(_NT_TABLE_COLMAP.values()),
@@ -409,16 +435,13 @@ class CAVEDataset(Dataset):
 
 
 @functools.cache
-def _list_views(client) -> set:
-    """Which materialized views this datastack has. Cached per client.
+def _list(client, kind: str, version) -> frozenset:
+    """Which materialized views or tables a version has. Cached per client.
 
     An uncached HTTP GET, and it is asked on every synapse query - once by
     `_synapse_source` and, on a dataset with an `nt_table`, again per transmitter
-    join. That is four round trips for one `transmitters()` call, for a list that
-    changes when somebody creates a view. Clients are already process-cached in
-    `_CLIENTS`, so keying on the client caches for exactly as long as they live.
+    join. Clients are already process-cached in `_CLIENTS`, so keying on the client
+    caches for exactly as long as they live. Errors are not cached.
     """
-    try:
-        return set(client.materialize.get_views())
-    except Exception:
-        return set()
+    ask = getattr(client.materialize, f"get_{kind}")
+    return frozenset(ask(version=None if version.is_live else int(version.value)))

@@ -137,14 +137,14 @@ def test_annotations_get_narrates_the_cache_decision(cache_root, monkeypatch, ca
 
 
 def test_a_frozen_source_reads_from_local_cache_without_claiming_validation(cache_root, capsys):
-    """A `github_tsv` is frozen at its release (freshness None), so the feedback must
+    """A CAVE table is frozen at its version (freshness None), so the feedback must
     say "reading from local cache" - not "re-validated", which would imply a live
     check that never happened."""
     import connecto.sources as _sources  # noqa: F401 - real freshness returns None here
     from connecto.core.namespaces import Annotations
     from connecto.core.spec import AnnotationSource
 
-    src = AnnotationSource("public", "github_tsv", "http://x/y.tsv")  # freshness -> None
+    src = AnnotationSource("public", "cave_table", "table")  # freshness -> None
 
     class FakeDS:
         name = "flywire"
@@ -164,16 +164,69 @@ def test_a_frozen_source_reads_from_local_cache_without_claiming_validation(cach
 
 
 def test_freshness_is_none_for_materialization_scoped_sources():
-    """A CAVE table is frozen at its materialization and FlyWire's public TSV is a
-    per-release artefact - both are already pinned by the version in the key, so they
-    need no token. (SeaTable and neuPrint are live and *do* get one - network tests.)"""
+    """A CAVE table is frozen at its materialization, so it is already pinned by the
+    version in the key and needs no token."""
     from connecto.core.spec import AnnotationSource
     from connecto.sources import freshness
 
     cave = AnnotationSource("cave", "cave_table", "t", id_column="pt_root_id")
-    gh = AnnotationSource("public", "github_tsv", "http://x/y.tsv")
     assert freshness(cave, object(), "v1") is None
-    assert freshness(gh, object(), "v1") is None
+
+
+def test_files_on_github_are_read_again_when_they_change(cache_root, monkeypatch):
+    """They are read from a branch, where corrections still go in."""
+    from connecto.core.namespaces import Annotations
+    from connecto.core.spec import AnnotationSource
+    from connecto.sources import github_tsv
+
+    content = {"etag": "a", "rows": "root_id,type\n1,X\n"}
+
+    def head(url, **kwargs):
+        return SimpleNamespace(
+            headers={"ETag": content["etag"]}, raise_for_status=lambda: None
+        )
+
+    def download(url, to):
+        to.write_text(content["rows"])
+        return to
+
+    monkeypatch.setattr(github_tsv.requests, "head", head)
+    monkeypatch.setattr(github_tsv.cache, "download", download)
+
+    class DS:
+        name = label = "flywire"
+
+        def _fetch_annotations(self, source, version):
+            return github_tsv.fetch_github_tsv(source, self, version)
+
+    src = AnnotationSource("public", "github_tsv", "http://x/y.csv")
+
+    def types():
+        return Annotations(DS())._table(src, "783")["type"].tolist()
+
+    assert types() == ["X"]
+    content["rows"] = "root_id,type\n1,Y\n"
+    assert types() == ["X"]  # no sign of a change, so nothing is downloaded
+    content["etag"] = "b"
+    assert types() == ["Y"]
+
+    # If GitHub does not answer, the copy at hand is better than nothing
+    def no_answer(url, **kwargs):
+        raise github_tsv.requests.ConnectionError
+
+    monkeypatch.setattr(github_tsv.requests, "head", no_answer)
+    monkeypatch.setattr(github_tsv.cache, "download", None)
+    with pytest.warns(UserWarning, match="could not check .* Using the copy from 20"):
+        assert types() == ["Y"]
+
+
+def test_stopping_half_way_does_not_leave_half_a_file(tmp_path):
+    path = tmp_path / "table.feather"
+    with pytest.raises(KeyboardInterrupt):
+        with _cache.replacing(path) as part:
+            part.write_text("ha")
+            raise KeyboardInterrupt
+    assert not list(tmp_path.iterdir())
 
 
 def test_supersede_drops_its_own_family_but_no_other_kind(cache_root):
@@ -281,3 +334,44 @@ def test_edges_cached_before_the_fix_are_not_used(cache_root):
     new = _cache.CacheEntry("ds", "v1", "edges", "ids", 1, CACHE_REVISION)
     olds = [_cache.CacheEntry("ds", "v1", "edges", "ids", w) for w in range(1, 1000)]
     assert new.path not in {old.path for old in olds}
+
+
+def test_the_copy_at_hand_has_to_be_of_the_same_table(cache_root, monkeypatch):
+    """A source can move, and then an old copy is not an old version of the new one."""
+    import connecto.sources as sources
+    from connecto.core.namespaces import Annotations
+    from connecto.core.spec import AnnotationSource
+
+    class DS:
+        name = label = "ds"
+
+        def _fetch_annotations(self, source, version):
+            return pd.DataFrame({"from": [source.location]})
+
+    def read(location):
+        src = AnnotationSource("public", "github_tsv", location)
+        return Annotations(DS())._table(src, "v1")["from"].tolist()
+
+    monkeypatch.setattr(sources, "freshness", lambda *args: "token")
+    assert read("a") == ["a"]
+    monkeypatch.setattr(sources, "freshness", lambda *args: sources.UNKNOWN)
+    assert read("b") == ["b"]
+
+
+def test_two_writers_do_not_get_in_each_others_way(tmp_path):
+    path = tmp_path / "table"
+    with _cache.replacing(path) as a, _cache.replacing(path) as b:
+        a.write_text("same")
+        b.write_text("same")
+    assert path.read_text() == "same" and list(tmp_path.iterdir()) == [path]
+
+
+def test_superseding_leaves_what_others_are_writing(cache_root):
+    a = _cache.CacheEntry("ds", "v1", "annotations_x", "table", token=1)
+    b = _cache.CacheEntry("ds", "v1", "annotations_x", "table", token=2)
+    df = pd.DataFrame({"id": [1]})
+    with _cache.replacing(a.path) as part:
+        df.to_feather(part)
+        b.write(df)
+        b.supersede()
+    assert a.exists() and b.exists()

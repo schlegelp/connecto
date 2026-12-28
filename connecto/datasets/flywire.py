@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from ..core.registry import register
 from ..core.spec import (
     AnnotationSource,
     BackendSpec,
     Cap,
     DatasetSpec,
+    EdgeFile,
     Publication,
     SupervoxelLookupSource,
 )
@@ -80,9 +83,9 @@ _FIELDS = {
 # FlyWire already speaks left/right/center. "na" is not a side.
 _SIDES = {"left": "left", "right": "right", "center": "center"}
 
-# Per-synapse transmitter probabilities, as FlyWire's synapse tables spell them.
-# The same six columns on the public view (`valid_synapses_nt_np_v6`) and on the
-# production table (`synapses_nt_v1`) it is built from, so both backends share them.
+# Per-synapse transmitter probabilities, as the tables of FlyWire's older synapses spell
+# them. The same six columns on the public view (`valid_synapses_nt_np_v6`) and on the
+# production table (`synapses_nt_v1`) it is built from.
 #
 # Six, and there is no histamine - even though FlyWire has plenty of histaminergic
 # photoreceptors. The classifier has six classes, so the honest thing is six columns
@@ -119,7 +122,7 @@ _FLYTABLE = "main.info,optic_lobes.optic"
 # `pos_x/y/z`. All one argument away: `FlyWire(annotations="public")`.
 _ANNOTATIONS = (
     AnnotationSource(
-        "neuprint", "neuprint", id_column="bodyId",
+        "neuprint", "neuprint", id_column="bodyId", position_units="voxel",
         # Same concepts, neuPrint's spelling. Declared here rather than appended to
         # `_FIELDS` so the priority order within each source is exactly the order
         # that source intends - a dataset-wide union would only rank correctly for
@@ -137,13 +140,32 @@ _ANNOTATIONS = (
             "nt": ("predictedNt",),
         },
     ),
-    AnnotationSource("public", "github_tsv", ANNOTATIONS_URL, id_column="root_id"),
-    AnnotationSource("flytable", "seatable", _FLYTABLE, id_column="root_783", public=False),
+    AnnotationSource("public", "github_tsv", ANNOTATIONS_URL, id_column="root_id", position_units="voxel"),
+    AnnotationSource("flytable", "seatable", _FLYTABLE, id_column="root_783", public=False, position_units="voxel"),
+)
+
+# FlyWire has two sets of synapses.
+#
+# "Princeton" (2025, by Zetta AI, `synapses_v3` in CAVE) is what neuPrint and Codex use,
+# and what connecto uses. In the public datastack it exists only as a view, which is easy
+# to miss: neither the list of tables nor the default synapse table mentions it. It gives
+# the same edges as neuPrint, checked for 100 neurons and 96,777 edges.
+#
+# "Buhmann" (2019, `synapses_nt_v1`) is what the publications of 2024 are based on. It has
+# fewer synapses, but it alone has a score and transmitters for each of them.
+
+_PRINCETON_FILE = EdgeFile(
+    "https://storage.googleapis.com/flywire-data/codex/data/fafb/783/"
+    "connections_princeton_no_threshold.csv.gz",
+    ("pre_root_id", "post_root_id", "syn_count"),
+    partners="proofread neurons",
+    size="276 MB",
+    split=True,
 )
 
 _CAPS = {
-    Cap.ANNOTATIONS, Cap.CONNECTIVITY, Cap.SYNAPSES, Cap.SYNAPSE_SCORES,
-    Cap.NT_PER_SYNAPSE, Cap.ROI_CONN, Cap.SKELETONS, Cap.MESHES,
+    Cap.ANNOTATIONS, Cap.CONNECTIVITY, Cap.SYNAPSES,
+    Cap.ROI_CONN, Cap.SKELETONS, Cap.MESHES,
     Cap.SEGMENTATION, Cap.CHUNKEDGRAPH, Cap.PROOFREADING, Cap.SOMAS, Cap.NEUROGLANCER,
     # Sparse volumes via the dense-read path - a chunkedgraph keeps no per-body
     # index, so this is expensive and `voxels.get` says so. Verified at scales 4
@@ -162,8 +184,7 @@ FLYWIRE = DatasetSpec(
     description=(
         "The whole brain of an adult female Drosophila at synapse resolution, "
         "proofread by the FlyWire community from the FAFB serial-section TEM volume. "
-        "The v783 public release has 139,255 neurons and ~50M synapses, with "
-        "comprehensive hierarchical annotations."
+        "The v783 public release has 139,255 neurons, with comprehensive hierarchical annotations."
     ),
     publications=_PUBS,
     links=_LINKS,
@@ -174,10 +195,8 @@ FLYWIRE = DatasetSpec(
         # CAVE datastack has no equivalent of.
         #
         # It is also a narrower door, and connecto says so rather than papering over
-        # it: no chunkedgraph (so no `update_ids`, no supervoxels), no proofreading,
-        # and - the one that would otherwise bite silently - no per-synapse
-        # transmitters, because this copy's Synapse nodes simply do not carry them.
-        # All three raise here and point you at `backend="cave"`. See BACKEND_LIMITS.
+        # it: no chunkedgraph (so no `update_ids`, no supervoxels) and no proofreading.
+        # Both raise here and point you at `backend="cave"`. See BACKEND_LIMITS.
         BackendSpec(
             "neuprint",
             "neuprint-cns.janelia.org/flywire-fafb:v783b",
@@ -200,29 +219,18 @@ FLYWIRE = DatasetSpec(
             # name the CAVE door instead of failing later with "cannot locate a DVID
             # server for 'flywire-fafb:v783b'".
             #
-            # NT_PER_SYNAPSE for the reason in the comment above: verified against
-            # the server, this mirror's Synapse nodes carry exactly `bodyId`,
-            # `type`, `confidence`, `location` and their ROI flags - no `ntGabaProb`
-            # and no siblings. Its *Neuron* nodes do carry `predictedNt` and six
-            # probabilities, but that is a per-neuron call, not a per-synapse one,
-            # and answering `transmitters=True` out of it would be a different
-            # question than the one asked. Denied on this BackendSpec rather than
-            # backend-wide: banc and manc and male-cns really do have them.
-            missing_capabilities={Cap.VOXELS, Cap.NT_PER_SYNAPSE},
+            # Its synapses do have a `confidence`, but that is 0 for every one of them.
+            missing_capabilities={Cap.VOXELS},
+            edge_files={"flywire-fafb:v783b": _PRINCETON_FILE},
         ),
         BackendSpec(
             "cave",
             "flywire_fafb_public",
             default_version=783,
-            # The *filtered* view, not the raw synapses_nt_v1 table: it is already
-            # cleft-score filtered and neuropil-annotated.
-            synapse_table="valid_synapses_nt_np_v6",
-            # Pre-aggregated edges. Orders of magnitude cheaper than pulling every
-            # synapse and grouping.
-            edge_view="valid_connection_v2",
+            synapse_table="synapses_v3_neuropil_v6_merge_view",
             nucleus_table="nuclei_v1",
             proofreading_table="proofread_neurons",
-            nt_columns=_NT_COLUMNS,
+            edge_files={"783": _PRINCETON_FILE},
         ),
     ),
     annotation_sources=_ANNOTATIONS,
@@ -260,6 +268,7 @@ FLYWIRE = DatasetSpec(
     viewer_dialect="seunglab",
     # No Cap.LIVE: the public release is a frozen snapshot.
     capabilities=frozenset(_CAPS),
+    synapses="princeton",
     example_ids=(720575940604407468, 720575940623543881),  # two DA1_lPN @ mat 783
 )
 
@@ -281,10 +290,10 @@ FLYWIRE_PRODUCTION = FLYWIRE.evolve(
             "cave",
             "flywire_fafb_production",
             default_version="latest",
-            synapse_table="synapses_nt_v1",
+            synapse_table="synapses_v3_neuropil_v6_merge_view",
+            live_synapse_table="synapses_v3",
             nucleus_table="nuclei_v1",
             proofreading_table="proofreading_status_public_v1",
-            nt_columns=_NT_COLUMNS,
         ),
     ),
     # NOT the flat v783 volume it would otherwise inherit from FLYWIRE. Production
@@ -307,25 +316,83 @@ FLYWIRE_PRODUCTION = FLYWIRE.evolve(
     # only lines up for neurons untouched since 783, but that is a pre-existing limit
     # of a static annotation file, not something the FlyTable source should inherit.
     annotation_sources=(
-        AnnotationSource("public", "github_tsv", ANNOTATIONS_URL, id_column="root_id"),
-        AnnotationSource("flytable", "seatable", _FLYTABLE, id_column="root_id", public=False),
+        AnnotationSource("public", "github_tsv", ANNOTATIONS_URL, id_column="root_id", position_units="voxel"),
+        AnnotationSource("flytable", "seatable", _FLYTABLE, id_column="root_id", public=False, position_units="voxel"),
     ),
     example_ids=(),
 )
+
+
+
+def _buhmann(spec: DatasetSpec, **cave) -> tuple[BackendSpec, ...]:
+    """The backends of FlyWire's older synapses, given what differs in CAVE.
+
+    neuPrint stays a door for annotations and the like, but has none of them.
+    """
+    return (
+        replace(
+            spec.backend("cave"),
+            nt_columns=_NT_COLUMNS,
+            extra_capabilities={Cap.SYNAPSE_SCORES, Cap.NT_PER_SYNAPSE},
+            **cave,
+        ),
+        *(
+            replace(
+                b, edge_files={},
+                missing_capabilities=b.missing_capabilities
+                | {Cap.CONNECTIVITY, Cap.SYNAPSES, Cap.ROI_CONN},
+            )
+            for b in spec.backends if b.kind == "neuprint"
+        ),
+    )
+
+
+FLYWIRE = FLYWIRE.evolve(variants={"buhmann": _buhmann(
+    FLYWIRE,
+    # The *filtered* view, not the raw synapses_nt_v1 table: it is already cleft-score
+    # filtered and neuropil-annotated.
+    synapse_table="valid_synapses_nt_np_v6",
+    # Pre-aggregated edges. Orders of magnitude cheaper than pulling every synapse and
+    # grouping.
+    edge_view="valid_connection_v2",
+    edge_files={
+        "783": EdgeFile(
+            "https://zenodo.org/records/10676866/files/proofread_connections_783.feather",
+            ("pre_pt_root_id", "post_pt_root_id", "syn_count"),
+            partners="proofread neurons",
+            size="850 MB",
+            split=True,
+        )
+    },
+)})
+
+FLYWIRE_PRODUCTION = FLYWIRE_PRODUCTION.evolve(variants={"buhmann": _buhmann(
+    FLYWIRE_PRODUCTION, synapse_table="synapses_nt_v1", live_synapse_table=None,
+    missing_capabilities={Cap.ROI_CONN},  # only the public view has neuropils
+)})
 
 register(FLYWIRE)
 register(FLYWIRE_PRODUCTION)
 
 
-def FlyWire(release: str = "public", **kwargs):
+def FlyWire(release: str = "public", *, synapses: str = "princeton", **kwargs):
     """FlyWire, the whole-brain FAFB reconstruction.
 
         fw = connecto.FlyWire()                  # public release, mat 783
         fw = connecto.FlyWire("production")      # live, needs permissions
+
+    ``synapses`` says which of FlyWire's two predictions to use:
+
+    "princeton"
+        The newer one, from 2025. Also what Codex uses.
+    "buhmann"
+        The older one, which the publications of 2024 are based on. Finds fewer synapses,
+        but has a score and transmitters for each. Only in CAVE, which is then the
+        default backend.
     """
     from ..backends import build
 
     spec = {"public": FLYWIRE, "production": FLYWIRE_PRODUCTION}.get(release)
     if spec is None:
         raise ValueError(f"`release` must be 'public' or 'production', got {release!r}.")
-    return build(spec, **kwargs)
+    return build(spec, synapses=synapses, **kwargs)

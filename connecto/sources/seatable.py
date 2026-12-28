@@ -33,6 +33,7 @@ import pandas as pd
 
 from ..auth import missing_token
 from ..exceptions import MissingDependencyError
+from . import UNKNOWN
 
 __all__ = ["fetch_seatable", "seatable_freshness"]
 
@@ -145,8 +146,8 @@ def fetch_seatable(source, ds, version) -> pd.DataFrame:
     return df.reset_index(drop=True)
 
 
-def seatable_freshness(source, ds) -> str | None:
-    """A token that changes whenever the SeaTable table(s) do, or None if unknowable.
+def seatable_freshness(source, ds):
+    """A token that changes whenever the SeaTable table(s) do, or UNKNOWN.
 
     FlyTable is a *live* curation database - edited daily - and it is independent of
     any CAVE materialization, so the ``(dataset, version)`` key never turns over on
@@ -156,13 +157,12 @@ def seatable_freshness(source, ds) -> str | None:
     ``MAX(_mtime)`` catches any edit or insert, ``COUNT(*)`` catches a delete - one
     SQL round-trip per table, so validating a cache hit stays far cheaper than
     re-downloading. When a source is several tables, the token folds in each of
-    them, so an edit to *either* FlyWire table turns the cache over. Returns None
+    them, so an edit to *either* FlyWire table turns the cache over. Returns UNKNOWN
     when we simply can't ask (no seaserpent, no token, a SQL error): the caller then
-    falls back to the version-scoped key - i.e. today's behaviour - rather than
-    failing the query.
+    uses the newest copy it has, with a warning, rather than failing the query.
     """
     if not os.environ.get("SEATABLE_TOKEN"):
-        return None
+        return UNKNOWN
     try:
         server = _server(source)
         parts = []
@@ -172,5 +172,5 @@ def seatable_freshness(source, ds) -> str | None:
             r = rows[0] if rows else {}
             parts.append(f"{table}={r.get('n')}:{r.get('m')}")
     except Exception:
-        return None
-    return ";".join(parts) if parts else None
+        return UNKNOWN
+    return ";".join(parts) if parts else UNKNOWN

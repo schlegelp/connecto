@@ -14,6 +14,7 @@ from ..core.spec import (
     BackendSpec,
     Cap,
     DatasetSpec,
+    EdgeFile,
     Publication,
     neuprint_nt_columns,
 )
@@ -104,8 +105,39 @@ HEMIBRAIN = DatasetSpec(
         "website": "https://www.janelia.org/project-team/flyem/hemibrain",
         "neuprint": "https://neuprint.janelia.org/?dataset=hemibrain:v1.2.1",
     },
-    backends=(BackendSpec("neuprint", "neuprint.janelia.org/hemibrain:v1.2.1"),),
-    annotation_sources=(_NP,),
+    backends=(
+        BackendSpec(
+            "neuprint",
+            "neuprint.janelia.org/hemibrain:v1.2.1",
+            edge_files={
+                "hemibrain:v1.2.1": EdgeFile(
+                    "https://storage.googleapis.com/hemibrain/v1.2/"
+                    "hemibrain-v1.2-all-traced-adjacencies.tar.gz",
+                    ("bodyId_pre", "bodyId_post", "weight"),
+                    partners="traced neurons",
+                    size="81 MB",
+                    member="hemibrain-v1.2-all-traced-adjacencies/total-connections.csv",
+                )
+            },
+        ),
+    ),
+    annotation_sources=(
+        _NP,
+        # Published with FlyWire's annotations and kept up to date. The same types as
+        # neuPrint, and in addition cell classes, hemilineages and more sides.
+        AnnotationSource(
+            "github", "github_tsv",
+            "https://raw.githubusercontent.com/flyconnectome/flywire_annotations/"
+            "main/supplemental_files/Supplemental_file5_hemibrain_meta.csv",
+            id_column="bodyId",
+            position_units="voxel",
+            fields={
+                "side": ("side",),
+                "class": ("cell_class",),
+                "status": (),
+            },
+        ),
+    ),
     fields={
         "type": ("type",),
         # hemibrain v1.2.1 has no somaSide column at all - side lives as a suffix
@@ -114,7 +146,13 @@ HEMIBRAIN = DatasetSpec(
         "status": ("status", "statusLabel"),
         "soma": ("soma_x", "soma_y", "soma_z"),
     },
-    derive={"side_from_instance": ("instance", r"_([LRM])$")},
+    derive={
+        "side_from_instance": ("instance", r"_([LRM])$"),
+        # "x,y,z" in the file on GitHub. neuPrint's is split when it is fetched.
+        "soma_x": ("somaLocation", r"^([^,]+),"),
+        "soma_y": ("somaLocation", r"^[^,]+,([^,]+),"),
+        "soma_z": ("somaLocation", r",([^,]+)$"),
+    },
     side_map=_LRM,
     voxel_size=(8, 8, 8),
     template_space="JRCFIB2018Fraw",
@@ -163,6 +201,16 @@ MALECNS = DatasetSpec(
         BackendSpec(
             "neuprint",
             "neuprint.janelia.org/male-cns:v1.0",
+            edge_files={
+                f"male-cns:{v}": EdgeFile(
+                    f"https://storage.googleapis.com/flyem-male-cns/{v}/"
+                    "connectome-data/flat-connectome/"
+                    f"connectome-weights-male-cns-{v}-minconf-0.5.feather",
+                    ("body_pre", "body_post", "weight"),
+                    size=size,
+                )
+                for v, size in (("v0.9", "1.1 GB"), ("v1.0", "1.1 GB"), ("v1.0.1", "1.2 GB"))
+            },
             # Seven, on the Synapse nodes. No tyramine and no `unknown` class -
             # unlike BANC (eight) and MANC (three plus `unknown`), which is why
             # these are declared per dataset and not once for "neuPrint".
@@ -292,6 +340,7 @@ MANC_SPEC = DatasetSpec(
     ),
     annotation_sources=(_NP,),
     fields={
+        "soma": ("soma_x", "soma_y", "soma_z"),
         "type": ("type", "systematicType", "instance"),
         "side": ("somaSide", "rootSide"),
         # Mapped by what the values *mean*, not by what the column is called.
@@ -352,6 +401,7 @@ FISH2 = DatasetSpec(
     mesh_lod=1,
     annotation_sources=(_NP,),
     fields={
+        "soma": ("soma_x", "soma_y", "soma_z"),
         "type": ("type", "proposedType", "connectivityType"),
         "side": ("somaSide",),
         "class": ("class",),

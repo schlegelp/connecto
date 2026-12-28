@@ -14,7 +14,7 @@ cn.list_datasets()
 3               fish2       fish2 (larval zebrafish)              Danio rerio        neuprint                        neuprint   False
 4             flywire  FlyWire (FAFB) public release  Drosophila melanogaster  neuprint, cave                public, flytable    True
 5  flywire-production      FlyWire (FAFB) production  Drosophila melanogaster            cave                public, flytable   False
-6           hemibrain                      hemibrain  Drosophila melanogaster        neuprint                        neuprint    True
+6           hemibrain                      hemibrain  Drosophila melanogaster        neuprint                neuprint, github    True
 7             malecns                       male CNS  Drosophila melanogaster        neuprint                  neuprint, clio    True
 8                manc                MANC (male VNC)  Drosophila melanogaster        neuprint                        neuprint    True
 9             microns      MICrONS (minnie65) public             Mus musculus            cave  celltypes, mtypes, nucleus_svm    True
@@ -116,7 +116,6 @@ The short version:
 | ROI hierarchy, `by_roi=` edges | ✅ | · |
 | chunkedgraph (`update_ids`, supervoxels) | · | ✅ |
 | proofreading, L2 cache | · | ✅ |
-| FlyWire per-synapse transmitters | · | ✅ |
 | BANC per-synapse transmitters | ✅ | ✅ (different model run) |
 | BANC skeletons, meshes, segmentation | · | ✅ |
 
@@ -130,7 +129,7 @@ Everything a door cannot do **raises**, and the error names the door that can.
 
 The whole brain of an adult female *Drosophila* at synapse resolution, proofread by the
 FlyWire community from the FAFB serial-section TEM volume. The v783 release has 139,255
-neurons and ~50 M synapses. Backends: **neuPrint** (`flywire-fafb:v783b`, the default)
+neurons. Backends: **neuPrint** (`flywire-fafb:v783b`, the default)
 and CAVE (`flywire_fafb_public`, versions `630` and `783`).
 
 > **Cite** Dorkenwald et al. (2024) *Neuronal wiring diagram of an adult brain*, Nature,
@@ -167,12 +166,30 @@ and CAVE (`flywire_fafb_public`, versions `630` and `783`).
   stack has no L2 cache (and CAVE's skeleton service needs one), and the neuPrint mirror
   has no skeleton store at all. It is a plain HTTPS bucket, so both doors read it and
   return the identical skeleton.
-- **Per-synapse neurotransmitters are CAVE-only.** The neuPrint mirror's `Synapse` nodes
-  do not carry them, so `synapses(x, transmitters=True)` raises there and tells you to
-  use `backend="cave"`. It used to return a frame with no `nt` column and no error.
-  (Its `Neuron` nodes *do* carry a `predictedNt` — a per-neuron call, not a per-synapse
-  one. connecto does not answer `transmitters=True` out of it, because that would be a
-  different question wearing the same argument's clothes.)
+- **There are two sets of synapses.** connecto uses the newer ones, on both backends:
+
+    | | `synapses="princeton"`, the default | `synapses="buhmann"` |
+    |---|---|---|
+    | From | 2025, by Zetta AI | 2019, by Buhmann et al. |
+    | Used by | neuPrint, Codex | the publications of 2024 |
+    | Synapses of 100 random neurons | 203,869 | 146,994 |
+    | Score for each (`min_score=`) | · | ✅ |
+    | Transmitters for each (`transmitters=True`) | · | ✅ |
+    | Backends | neuPrint, CAVE | CAVE |
+    | Versions in CAVE | 783 | 630, 783 |
+
+    ```python
+    cn.FlyWire()                       # the newer ones
+    cn.FlyWire(synapses="buhmann")     # the older ones, through CAVE
+    ```
+
+    Do not mix the two: of the connections with five or more synapses in the newer set, a
+    third has fewer in the older one. `edges.attrs["connecto"]["synapses"]` says which one
+    a table is from. By name, it is `cn.get_dataset("flywire", synapses="buhmann")`.
+
+    In CAVE's public datastack the newer ones only exist as a view,
+    `synapses_v3_neuropil_v6_merge_view`. The tables there and the edge view
+    `valid_connection_v2` hold the older ones.
 - **Neuron-level `nt` depends on the source you read.** The default neuPrint one has
   only `predictedNt`; the published TSV (`annotations="public"`) has the *measured*
   `known_nt` for 87,837 neurons and falls back to the predicted `top_nt` for another
@@ -264,7 +281,7 @@ move under you and `version="auto"` earns its keep.
   datastack. Without it you get a 403, which connecto reports as a permission problem
   rather than a bad token.
 - Its synapse table calls the confidence score `score`, not `cleft_score`. That is a
-  column name, not a capability — `min_score=` works exactly as it does on FlyWire.
+  column name, not a capability — `min_score=` works as on any other dataset with scores.
 - Annotations are **long-format tags**: one row per (neuron, tag), with the category in
   `tag2` and the value in `tag`. connecto pivots it wide, so each category
   (`hemilineage`, `soma segment`, `publication`, …) becomes a column.
@@ -298,7 +315,12 @@ of a female *Drosophila*: ~25,000 typed neurons, ~20 M synapses. neuPrint,
   the volume, so `soma_x/y/z` is `NaN` for many neurons.
 - Has no `somaSide` field. The side is a suffix on `instance` (`DA1_lPN_R`), which
   connecto derives and normalises to `left`/`right`.
-- Has no `class` column, and connecto does not invent one.
+- Has no `class` column in neuPrint, and connecto does not invent one.
+- **`annotations="github"`** reads the
+  [annotations published with FlyWire's](https://github.com/flyconnectome/flywire_annotations),
+  which are still being corrected. They have the same types, and in addition cell classes,
+  hemilineages, and a side for 22,158 neurons instead of 19,281. For 29 neurons the two
+  disagree about the side. They only list the 25,397 neurons and not the fragments.
 - Rich ROI hierarchy (231 ROIs, nested — use `primary=True` for the non-overlapping set).
 
 ### `malecns` — male CNS

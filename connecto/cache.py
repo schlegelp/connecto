@@ -3,7 +3,6 @@
 Layout::
 
     ~/.connecto/cache/<dataset>/<version>/<kind>_<hash>.feather
-    ~/.connecto/cache/_http/<sha1(url)>.<ext>
 
 Staleness is handled by what goes into the key, and that differs by what the source
 is (see :func:`connecto.sources.freshness` and ``Annotations._table``):
@@ -12,10 +11,11 @@ is (see :func:`connecto.sources.freshness` and ``Annotations._table``):
   string are content-stable at a given version - the version in the key is enough,
   and a frozen dataset caches forever.
 * The **live** sources are not: FlyTable (SeaTable) is edited daily and is
-  independent of any materialization, and a neuPrint instance can be re-curated under
-  the same version tag. For those a *freshness token* joins the key - SeaTable's
-  ``COUNT(*)``/``MAX(_mtime)``, neuPrint's ``lastDatabaseEdit`` - so it turns over
-  exactly when the source does. ``CacheEntry.supersede`` then drops the file it
+  independent of any materialization, a neuPrint instance can be re-curated under the
+  same version tag, and a file on GitHub is read from a branch. For those a *freshness
+  token* joins the key - SeaTable's ``COUNT(*)``/``MAX(_mtime)``, neuPrint's
+  ``lastDatabaseEdit``, GitHub's ``ETag`` - so it turns over exactly when the source
+  does. ``CacheEntry.supersede`` then drops the file it
   replaced, so a live source keeps one entry, not one per edit.
 
 Frames are written as Feather, falling back to pickle for the ones Arrow cannot
@@ -37,11 +37,15 @@ import hashlib
 import os
 import re
 import shutil
+from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlparse
+from uuid import uuid4
 
 import pandas as pd
 import requests
+
+from .exceptions import ConnectoError
 
 __all__ = ["cache_dir", "clear", "size", "enabled", "CacheEntry", "download"]
 
@@ -80,9 +84,12 @@ class CacheEntry:
     ``read``/``exists`` prefer whichever is present (Feather first).
     """
 
-    def __init__(self, dataset: str, version, kind: str, *key_parts):
+    def __init__(self, dataset: str, version, kind: str, *key_parts, token=None):
         d = cache_dir(dataset, str(version))
-        stem = d / f"{kind}_{_hash(*key_parts)}"
+        # The token comes last and on its own, so that copies of the same thing from
+        # different times can be told from copies of something else.
+        self._stem = f"{kind}_{_hash(*key_parts)}"
+        stem = d / (self._stem if token is None else f"{self._stem}_{_hash(token)}")
         self.path = Path(f"{stem}.feather")
         self._pickle = Path(f"{stem}.pkl")
         self._family = (d, f"{kind}_")
@@ -99,20 +106,9 @@ class CacheEntry:
         d, prefix = self._family
         keep = {self.path.name, self._pickle.name}
         for f in d.glob(f"{prefix}*"):
-            if f.name not in keep:
+            # A `.part` is being written by somebody else right now
+            if f.name not in keep and f.suffix != ".part":
                 f.unlink(missing_ok=True)
-
-    def superseding(self) -> bool:
-        """True if writing this entry would replace a *different* one in its family.
-
-        For user feedback only: it distinguishes "the source changed, so we are
-        refreshing a stale cache" from "nothing was cached, so we are downloading
-        fresh". A live source whose freshness token turned over leaves an older file
-        behind that :meth:`supersede` will then remove.
-        """
-        d, prefix = self._family
-        keep = {self.path.name, self._pickle.name}
-        return any(f.name not in keep for f in d.glob(f"{prefix}*"))
 
     def _hit(self) -> Path | None:
         """The stored file for this key, Feather preferred, or None."""
@@ -127,9 +123,19 @@ class CacheEntry:
     def exists(self) -> bool:
         return self._hit() is not None
 
-    def read(self) -> pd.DataFrame:
-        hit = self._hit()
-        return pd.read_pickle(hit) if hit.suffix == ".pkl" else pd.read_feather(hit)
+    def latest(self) -> Path | None:
+        """The newest copy, under whichever freshness token, or None."""
+        if not enabled():
+            return None
+        files = [
+            f for f in self.path.parent.glob(f"{self._stem}*")
+            if f.suffix in (".feather", ".pkl")
+        ]
+        return max(files, key=lambda f: f.stat().st_mtime, default=None)
+
+    def read(self, path: Path | None = None) -> pd.DataFrame:
+        path = path or self._hit()
+        return pd.read_pickle(path) if path.suffix == ".pkl" else pd.read_feather(path)
 
     def write(self, df: pd.DataFrame) -> pd.DataFrame:
         if not enabled():
@@ -137,47 +143,73 @@ class CacheEntry:
         # Feather can't round-trip a non-default index; reset it for both formats.
         df = df.reset_index(drop=True)
         try:
-            df.to_feather(self.path)
+            with replacing(self.path) as part:
+                df.to_feather(part)
             self._pickle.unlink(missing_ok=True)  # one canonical copy per key
+        except OSError:
+            pass  # no room, or not allowed to. A pickle would fare no better
         except Exception:
             # Feather can't hold this frame - an object column of mixed type, say.
             # Fall back to pickle rather than never caching it (which just silently
             # re-downloads every call). A failure to cache must never fail the query.
             self.path.unlink(missing_ok=True)
             try:
-                df.to_pickle(self._pickle)
+                with replacing(self._pickle) as part:
+                    df.to_pickle(part)
             except Exception:
-                self._pickle.unlink(missing_ok=True)
+                pass
         return df
 
 
-def download(url: str, *, force: bool = False, verbose: bool = True) -> Path:
-    """Download a URL into the cache and return the local path.
+@contextmanager
+def replacing(path: Path):
+    """Write to the path this yields, which becomes ``path`` only if all goes well.
 
-    The filename is derived from a hash of the *whole* URL, not its basename, so
-    two sources that both serve ``annotations.tsv`` don't collide.
+    So stopping half way does not leave half a file that looks like a whole one, and
+    two processes that write the same file do not get in each other's way.
     """
-    suffix = "".join(Path(urlparse(url).path).suffixes[-1:]) or ".dat"
-    fp = cache_dir("_http") / f"{_hash(url)}{suffix}"
+    part = path.with_name(f"{path.name}.{uuid4().hex[:8]}.part")
+    try:
+        yield part
+        part.replace(path)
+    finally:
+        part.unlink(missing_ok=True)
 
-    if fp.exists() and not force and enabled():
-        return fp
 
+def download(url: str, to: Path, *, verbose: bool = True, size: str = "") -> Path:
+    """Download a public URL to a file. ``size`` is only mentioned to the user."""
+    from .servers import server_errors
+
+    parsed = urlparse(url)
     if verbose:
-        print(f"Caching {Path(urlparse(url).path).name} from {urlparse(url).netloc}...",
+        note = f" ({size})" if size else ""
+        print(f"Downloading {Path(parsed.path).name} from {parsed.netloc}{note}...",
               end=" ", flush=True)
 
-    with requests.get(url, allow_redirects=True, stream=True, timeout=60) as r:
+    # Errors name the host, as it is not the server of the dataset. And there are no
+    # logins here, so a refusal is not about anybody's token.
+    with (
+        server_errors(parsed.netloc),
+        requests.get(url, allow_redirects=True, stream=True, timeout=60) as r,
+    ):
+        if 400 <= r.status_code < 500:
+            raise ConnectoError(
+                f"{parsed.netloc} does not hand out this file (HTTP {r.status_code}): {url}"
+            )
         r.raise_for_status()
-        tmp = fp.with_suffix(fp.suffix + ".part")
-        with open(tmp, "wb") as f:  # always binary: text mode corrupts anything else
+        with replacing(to) as part, open(part, "wb") as f:  # text mode would corrupt it
             for chunk in r.iter_content(chunk_size=1 << 20):
                 f.write(chunk)
-        tmp.replace(fp)
+            # urllib3 1.x does not mind a connection that closes early
+            size = r.headers.get("Content-Length")
+            if size and "Content-Encoding" not in r.headers and f.tell() != int(size):
+                raise requests.ConnectionError(
+                    f"got {f.tell():,} of {int(size):,} bytes of {url}"
+                )
 
     if verbose:
         print("Done.")
-    return fp
+    return to
 
 
 def clear(dataset: str | None = None):

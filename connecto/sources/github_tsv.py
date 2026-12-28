@@ -8,19 +8,42 @@ to a CAVE filter and must be resolved client-side - see
 
 from __future__ import annotations
 
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from urllib.parse import urlparse
+
 import pandas as pd
+import requests
 
 from .. import cache
+from . import UNKNOWN
 
-__all__ = ["fetch_github_tsv"]
+__all__ = ["fetch_github_tsv", "github_freshness"]
+
+
+def github_freshness(source, version):
+    """The server's fingerprint of the file, or UNKNOWN if it cannot be had.
+
+    The files are read from the `main` branch, where corrections go in long after a
+    release.
+    """
+    try:
+        r = requests.head(
+            source.location.format(version=version), allow_redirects=True, timeout=10
+        )
+        r.raise_for_status()
+        return r.headers.get("ETag") or UNKNOWN
+    except requests.RequestException:
+        return UNKNOWN
 
 
 def fetch_github_tsv(source, ds, version) -> pd.DataFrame:
     url = source.location.format(version=version)
-    path = cache.download(url)
-
-    sep = "\t" if path.suffix in (".tsv", ".dat") or ".tsv" in url else ","
-    df = pd.read_csv(path, sep=sep, low_memory=False)
+    # The table is what gets cached, not the file
+    with TemporaryDirectory() as folder:
+        # By its own name, which says whether it is compressed
+        path = cache.download(url, Path(folder) / Path(urlparse(url).path).name)
+        df = pd.read_csv(path, sep="," if ".csv" in url else "\t", low_memory=False)
 
     if source.id_column in df.columns:
         df[source.id_column] = pd.to_numeric(

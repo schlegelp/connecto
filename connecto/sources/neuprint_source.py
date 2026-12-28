@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import pandas as pd
 
+from . import UNKNOWN
+
 __all__ = ["fetch_neuprint", "neuprint_context", "neuprint_freshness"]
 
 
@@ -21,8 +23,9 @@ def neuprint_context(ds):
     return borrow(ds, "neuprint").client
 
 
-def neuprint_freshness(source, ds) -> str | None:
-    """neuPrint's own record of when the database was last edited, or None.
+def neuprint_freshness(source, ds):
+    """neuPrint's own record of when the database was last edited, or None if it keeps
+    none, or UNKNOWN if it does not answer.
 
     A published dataset (hemibrain) never changes it, so the token is stable and the
     cache is permanent. The live-curated ones (maleCNS, fish2) bump it on every
@@ -32,7 +35,7 @@ def neuprint_freshness(source, ds) -> str | None:
     try:
         return str(neuprint_context(ds).meta.get("lastDatabaseEdit") or "") or None
     except Exception:
-        return None
+        return UNKNOWN
 
 
 def fetch_neuprint(source, ds, version) -> pd.DataFrame:

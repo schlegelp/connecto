@@ -31,10 +31,10 @@ one more is always there.
 connecto's answer:
 
 ```python
-fw  = cn.FlyWire()
+hb  = cn.Hemibrain()
 mic = cn.MICrONS()
 
-fw.connectivity.synapses(x, min_score=100)    # fine - FlyWire has cleft scores
+hb.connectivity.synapses(x, min_score=0.9)    # fine - hemibrain has scores
 mic.connectivity.synapses(x, min_score=100)   # CapabilityError
 ```
 
@@ -171,11 +171,12 @@ this page, reproduced exactly, inside the library written to prevent it. It now 
 ```
 CapabilityError: FlyWire (FAFB) public release (neuprint) does not support
 `transmitters` (no nt_per_synapse). Drop the argument, or use a dataset that has it.
-The cave backend does: cn.get_dataset("flywire", backend="cave").
+With its 'buhmann' synapses it does:
+cn.get_dataset("flywire", synapses="buhmann", backend="cave").
 ```
 
-Note the last sentence. A refusal that names the door which *would* have worked is the
-difference between a dead end and a next step.
+Note the last sentence. A refusal that names what *would* have worked, here another set of
+synapses and more often another door, is the difference between a dead end and a next step.
 
 Some narrowing is declared once, on the backend (`spec.BACKEND_LIMITS`) — neuPrint serves
 frozen snapshots, so it can never have supervoxels, an edit history, an L2 cache, or a
@@ -188,8 +189,7 @@ properties — which was true of connecto, and said nothing about neuPrint. `ban
 and `male-cns` all carry them on their `Synapse` nodes; FlyWire's mirror is the exception,
 not the rule. Stating a gap in our own code as a fact about somebody's server is a
 comfortable mistake to make, and the fix is the same one this page is about: put the
-claim where the fact is. FlyWire's neuPrint door now denies it on its own `BackendSpec`,
-and the other three declare it.
+claim where the fact is. The three datasets declare it, and FlyWire does not.
 
 The *widening* is declared per dataset for the same reason: both neuPrint copies ship an
 ROI hierarchy their CAVE datastack has no equivalent of, so `ds.rois` appears when you
@@ -244,9 +244,9 @@ banc                    cave         True          True      True           Fals
 banc                neuprint         True          True      True           False            True              True   True      False   False    False         False         False   False         False   True  False         False
 fanc                    cave         True          True      True            True           False             False  False       True    True     True          True          True    True          True   True   True          True
 fish2               neuprint         True          True      True            True           False              True   True       True    True    False         False         False    True         False   True  False         False
-flywire             neuprint         True          True      True            True           False              True   True       True    True    False          True         False   False         False   True  False          True
-flywire                 cave         True          True      True            True            True              True  False       True    True    False          True          True    True          True   True  False          True
-flywire-production      cave         True          True      True            True            True              True  False       True    True     True          True          True    True          True   True   True          True
+flywire             neuprint         True          True      True           False           False              True   True       True    True    False          True         False   False         False   True  False          True
+flywire                 cave         True          True      True           False           False              True  False       True    True    False          True          True    True          True   True  False          True
+flywire-production      cave         True          True      True           False           False              True  False       True    True     True          True          True    True          True   True   True          True
 hemibrain           neuprint         True          True      True            True           False              True   True       True    True    False          True         False    True         False   True  False         False
 malecns             neuprint         True          True      True            True            True              True   True       True    True    False          True         False    True         False   True  False         False
 manc                neuprint         True          True      True            True            True              True   True       True    True    False          True         False    True         False   True  False         False

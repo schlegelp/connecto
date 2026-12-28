@@ -79,7 +79,7 @@ If a dataset cannot do what you asked, it says so. It does not quietly hand you 
 unfiltered result.
 
 ```python
-fw.connectivity.synapses(x, min_score=100)   # fine
+hb.connectivity.synapses(x, min_score=0.9)   # fine
 mic.connectivity.synapses(x, min_score=100)  # CapabilityError
 ```
 
@@ -167,10 +167,10 @@ the whole navis ecosystem works without a conversion step.
 
 | dataset | species | backend | annot | conn | syn | scores | NT/syn | NT/neuron | roi-conn | rois | skel | mesh | seg | cgraph | vox | proof | soma | live |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| `flywire` | fly | **neuprint** | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | · | ✅ | · |
-|  |  | cave | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · |
-| `flywire-production` | fly | **cave** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `banc` | fly | **cave** | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | · |
+| `flywire` | fly | **neuprint** | ✅ | ✅ | ✅ | · | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | · | ✅ | · |
+|  |  | cave | ✅ | ✅ | ✅ | · | · | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · |
+| `flywire-production` | fly | **cave** | ✅ | ✅ | ✅ | · | · | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `banc` | fly | **cave** | ✅ | ✅ | ✅ | · | ✅ | ✅ | · | · | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | · |
 |  |  | neuprint | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | · | · | · | · | · | · | ✅ | · |
 | `fanc` | fly | **cave** | ✅ | ✅ | ✅ | ✅ | · | · | · | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `hemibrain` | fly | **neuprint** | ✅ | ✅ | ✅ | ✅ | · | · | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | · | ✅ | · |

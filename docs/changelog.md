@@ -13,6 +13,70 @@ are listed under **Changed** rather than left for you to find.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-28
+
+**Some results change with this version:**
+
+- FlyWire through CAVE now counts the newer synapses, so its edges change.
+- Soma positions in the annotations of FlyWire, MANC and fish2 were wrong.
+- `edges(rois=...)` counted synapses outside the neuropils, too, on every dataset.
+- `synapses()` through neuPrint returned those between two of your neurons twice.
+
+See *Changed* and *Fixed*.
+
+### Added
+
+- `connectivity.edges(via="file")` reads all edges of a release from the file that its
+  authors publish. It is downloaded once. For hemibrain, the male CNS (v0.9, v1.0 and
+  v1.0.1) and FlyWire (783). Works for some neurons, too.
+- `FlyWire(synapses="buhmann")`, for the older synapses.
+- `edges.attrs["connecto"]["synapses"]` says which of FlyWire's synapses were counted.
+- `EdgeFile` and `BackendSpec.edge_files`, to declare such a file for a dataset, and
+  `AnnotationSource.position_units`.
+- `Hemibrain(annotations="github")`, the annotations published with FlyWire's: cell classes,
+  hemilineages and more sides than neuPrint has.
+
+### Changed
+
+- **FlyWire uses the same synapses on both backends**: the newer ones ("Princeton", 2025),
+  which neuPrint and Codex have. Through CAVE, connecto used to count the older ones
+  ("Buhmann", 2019). For 100 neurons, that was 146,994 synapses instead of 203,869. The
+  same goes for `FlyWire("production")`. Use `synapses="buhmann"` to get the older ones,
+  for example to reproduce results. Version 630 only has those.
+- The newer synapses have neither scores nor transmitters, so `min_score=`,
+  `transmitters=True` and `connectivity.transmitters()` need `synapses="buhmann"`, too.
+  neuPrint gives all of FlyWire's synapses a score of 0, so filtering by it returned none
+  of them. It now raises.
+- `cache.download(url, to)` takes the path to write to, and no longer keeps files in a
+  folder shared by all datasets. `cache.clear("flywire")` could not remove those.
+
+### Fixed
+
+- `FlyWire(annotations="public")` never got corrections that were published after the first
+  download. The file is now downloaded again when it has changed.
+- **Soma positions in the annotations of FlyWire, MANC and fish2 were wrong.** `soma_x/y/z`
+  were in voxels, although positions are in nanometres unless you ask otherwise. For FlyWire
+  they are now 4, 4 and 40 times larger, for MANC 8 times and for fish2 15 to 16 times.
+  `somas.get()` was right.
+- **`connectivity.edges(rois=...)` counted synapses outside the neuropils, too.** Through
+  neuPrint, a connection with at least one synapse in there came with its total weight.
+  Through CAVE, `rois` was ignored unless `by_roi=True`. Both now count only the synapses in
+  the neuropils, and compare `min_weight` with that number.
+- **`connectivity.synapses()` through neuPrint returned some synapses twice**: those between
+  two of the neurons you asked for. `transmitters()` was right.
+- `connectivity.synapses(rois=...)` through neuPrint failed for regions that are not
+  "primary", such as `SNP(R)` in hemibrain or the columns of the optic lobe.
+- `rois=` takes one name or any collection of names, and through CAVE there is a warning if
+  no synapse is in any of them.
+- `BANC(backend="cave")` claimed to know the neuropils of synapses. It does not, and now says
+  so instead of failing on the server.
+- `edges(by_roi=True)` on `FlyWire("production")` failed. It works for pinned versions now,
+  and says that live queries have no neuropils.
+- If a source cannot be asked whether annotations have changed, the copy in the cache is
+  used, with a warning. It used to be ignored, and the query failed.
+- A download that fails is no longer blamed on the dataset's own server.
+- Stopping while something is being cached no longer leaves half a file behind.
+
 ## [0.4.0] - 2026-12-28
 
 **If you use CAVE datasets, please update.** Queries with many results came back
@@ -327,6 +391,7 @@ Initial release: one interface over CAVE and neuPrint.
 - `ds.cite()`, because connecto knows exactly which dataset produced the numbers in your
   figure.
 
+[0.5.0]: https://github.com/schlegelp/connecto/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/schlegelp/connecto/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/schlegelp/connecto/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/schlegelp/connecto/compare/v0.1.1...v0.2.0

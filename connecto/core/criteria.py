@@ -271,13 +271,13 @@ def _other_source(ds, col: str) -> str:
     # Carry the backend through when it is not the default one. Annotation source
     # and backend are independent axes, and a suggestion that silently resets the
     # other one sends a `backend="cave"` handle to neuPrint to fix its `side`.
-    args = f'annotations="{others[0]}"'
-    if ds.backend_kind != ds.spec.backends[0].kind:
-        args = f'backend="{ds.backend_kind}", {args}'
-    return (
-        f" The {others[0]!r} annotation source has one: "
-        f'cn.get_dataset("{ds.spec.name}", {args}).'
+    from .dataset import how_to_build
+
+    is_default = ds.backend_kind == ds.spec.backends[0].kind
+    call = how_to_build(
+        ds.spec, backend=None if is_default else ds.backend_kind, annotations=others[0]
     )
+    return f" The {others[0]!r} annotation source has one: {call}."
 
 
 def _suggest(name: str, options) -> str | None:

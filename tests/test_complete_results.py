@@ -209,16 +209,19 @@ def test_edges_are_complete():
 
     class Client:
         materialize = Materialize(table)
+        materialize.get_tables = lambda version: ["syn"]
 
     class DS(CAVEDataset):
         client = Client()
-        _backend = SimpleNamespace(edge_view=None, synapse_table="syn")
+        _backend = SimpleNamespace(
+            edge_view=None, synapse_table="syn", live_synapse_table=None
+        )
 
         def __init__(self):
             pass
 
     ds = DS()
-    version = SimpleNamespace(is_live=False, value=1)
+    version = co.Version(1, "cave")
 
     edges = ds._fetch_edges(ids, None, version, by_roi=False, min_weight=1, rois=None)
     want = table.groupby(["pre_pt_root_id", "post_pt_root_id"]).size()

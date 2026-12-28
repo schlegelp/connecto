@@ -10,6 +10,9 @@ never ``ds.connectivity.get()``.
 
 from __future__ import annotations
 
+import warnings
+from datetime import datetime
+
 import numpy as np
 import pandas as pd
 
@@ -18,6 +21,7 @@ from ..exceptions import CapabilityError
 from . import schemas
 from .criteria import to_criteria
 from .dataset import UNSET, requires
+from .edge_files import read_edges
 from .spec import Cap
 
 __all__ = ["Annotations", "Connectivity", "Skeletons", "Meshes", "Voxels", "ROIs", "Viz"]
@@ -32,6 +36,17 @@ class _Namespace:
             m for m in dir(type(self)) if not m.startswith("_") and callable(getattr(type(self), m, None))
         ]
         return f"<{type(self).__name__} of {self._ds.label}: {', '.join(methods)}>"
+
+
+def _resolve_rois(ds, rois) -> list[str] | None:
+    """The neuropils asked for, given as one name or any collection of them."""
+    rois = ds._resolve_opt("rois", rois, Cap.ROI_CONN, default=None)
+    if rois is None:
+        return None
+    rois = [rois] if isinstance(rois, str) else sorted(set(rois))
+    if not rois:
+        raise ValueError("`rois` is empty. Leave it out to get all neuropils.")
+    return rois
 
 
 _SOURCE_KINDS = {
@@ -117,7 +132,7 @@ class Annotations(_Namespace):
         ann = schemas.normalize_annotations(
             table, ds, id_column=src.id_column,
             fields=ds._annotation_fields(src, fields),
-            version=v, units=units,
+            version=v, units=units, position_units=src.position_units,
         )
 
         if x is not None or filters:
@@ -159,7 +174,7 @@ class Annotations(_Namespace):
             say("already loaded this session.")
             return self._memo[memo_key]
 
-        from ..sources import cache_revision, freshness, is_cacheable
+        from ..sources import UNKNOWN, cache_revision, freshness, is_cacheable
 
         if not is_cacheable(src, version):
             say("downloading from remote (live, so never cached)...")
@@ -167,10 +182,20 @@ class Annotations(_Namespace):
             return table
 
         token = freshness(src, ds, version)
+        unknown = token is UNKNOWN
         key = _cache.CacheEntry(
-            ds.name, version, f"annotations_{src.name}", src.location, token,
-            cache_revision(src),
+            ds.name, version, f"annotations_{src.name}", src.location, None,
+            cache_revision(src), token=None if unknown else token,
         )
+        if unknown and (stored := key.latest()) is not None:
+            date = datetime.fromtimestamp(stored.stat().st_mtime)
+            warnings.warn(
+                f"{ds.label}: could not check {_source_phrase(src)} for changes to the "
+                f"{src.name!r} annotations. Using the copy from {date:%Y-%m-%d}.",
+                stacklevel=4,
+            )
+            table = self._memo[memo_key] = key.read(stored)
+            return table
         if key.exists():
             # A live source (token set) had its freshness re-checked to get here; a
             # frozen one is simply pinned by the version. Say which, so a stale-looking
@@ -181,7 +206,7 @@ class Annotations(_Namespace):
         elif not _cache.enabled():
             say("downloading from remote (caching is disabled)...")
             table = key.write(ds._fetch_annotations(src, version))
-        elif key.superseding():
+        elif key.latest() is not None:
             # An older file is still on disk: the source has moved on since we last
             # cached it, or connecto has fixed how it reads it. So this is a refresh, not
             # a first fetch. `supersede` then removes the file it replaced.
@@ -248,8 +273,9 @@ class Connectivity(_Namespace):
     @requires(Cap.CONNECTIVITY)
     def edges(
         self,
-        x,
+        x=None,
         *,
+        via: str = "server",
         upstream: bool = True,
         downstream: bool = True,
         by_roi: bool = False,
@@ -268,17 +294,21 @@ class Connectivity(_Namespace):
         hemibrain has never heard of. ``extra=True`` keeps whatever else the
         backend happened to return.
 
-        On FlyWire's CAVE door that "whatever else" is worth knowing about: its
+        For FlyWire's older synapses that "whatever else" is worth knowing about: their
         pre-aggregated edge view carries the six transmitter probabilities
         *averaged over the connection*, plus their standard deviations, so
 
+            fw = cn.FlyWire(synapses="buhmann")
             fw.connectivity.edges(x, extra=True)[["pre", "post", "ach", "ach_std"]]
 
         gives you a per-connection transmitter profile without touching a single
-        synapse. Only on that door, and only when ``by_roi=False`` - the by-ROI path
+        synapse. Only for those, and only when ``by_roi=False`` - the by-ROI path
         aggregates synapses itself and has nothing extra to hand over. For the
         per-synapse detail, or for any other dataset, use ``synapses(transmitters=
         True)`` and ``transmitters()``, which are the same numbers unaveraged.
+
+        ``rois`` counts only the synapses in the given neuropils, and ``min_weight`` is
+        compared with that number.
 
         ``autapses`` (pre == post) default to **off**. They are nearly always
         segmentation errors, neuPrint omits them entirely, and caveclient's own
@@ -286,9 +316,37 @@ class Connectivity(_Namespace):
         same neuron have different connectivity depending on which backend you
         asked. Pass ``autapses=True`` if you want them; you will get them from
         every backend that has them.
+
+        ``via="file"`` reads the file with all edges that came with the release, which
+        connecto downloads once. Without ``x``, it gives you all of them::
+
+            mcns.connectivity.edges(via="file", min_weight=5)
+
+        Weights are those of the server, but most files leave out partners that are mere
+        fragments. ``.attrs["connecto"]["partners"]`` says what a file covers. ``by_roi``,
+        ``rois`` and ``extra`` need the server.
         """
         ds = self._ds
+        if via not in ("server", "file"):
+            raise ValueError(f"`via` must be 'server' or 'file', got {via!r}.")
+        if not (upstream or downstream):
+            raise ValueError("One of `upstream` or `downstream` must be True.")
         v = ds._resolve_version_arg(version)
+        if via == "file":
+            if by_roi or extra or not (rois is UNSET or rois is None):
+                raise CapabilityError(
+                    "`by_roi`, `rois` and `extra` need `via=\"server\"`: files are only read "
+                    "for how many synapses connect two neurons."
+                )
+            return read_edges(
+                ds, v, None if x is None else ds.ids(x, version=version),
+                upstream=upstream, downstream=downstream,
+                min_weight=min_weight, autapses=autapses,
+            )
+        if x is None:
+            raise ValueError(
+                "Say which neurons, or pass `via=\"file\"` to get the edges of all."
+            )
         ids = ds.ids(x, version=version)
         if not len(ids):
             return schemas.normalize_edges(
@@ -298,7 +356,7 @@ class Connectivity(_Namespace):
 
         by_roi = ds._resolve_opt("by_roi", by_roi if by_roi else UNSET,
                                  Cap.ROI_CONN, default=False, neutral=False)
-        rois = ds._resolve_opt("rois", rois, Cap.ROI_CONN, default=None)
+        rois = _resolve_rois(ds, rois)
 
         entry = None
         if cache and v.is_live:
@@ -328,9 +386,6 @@ class Connectivity(_Namespace):
                 ds._fetch_edges(pre=None, post=ids, version=v,
                                 by_roi=by_roi, min_weight=min_weight, rois=rois)
             )
-        if not frames:
-            raise ValueError("One of `upstream` or `downstream` must be True.")
-
         raw = pd.concat(frames, ignore_index=True) if len(frames) > 1 else frames[0]
 
         if len(frames) > 1:
@@ -413,7 +468,7 @@ class Connectivity(_Namespace):
         transmitters = ds._resolve_opt(
             "transmitters", transmitters, Cap.NT_PER_SYNAPSE, default=False, neutral=False
         )
-        rois = ds._resolve_opt("rois", rois, Cap.ROI_CONN, default=None)
+        rois = _resolve_rois(ds, rois)
 
         frames = []
         if pre:
@@ -427,10 +482,9 @@ class Connectivity(_Namespace):
         if not frames:
             raise ValueError("One of `pre` or `post` must be True.")
 
+        if len(frames) > 1:  # those between two of the neurons are in both
+            frames[1] = frames[1][~frames[1][ds._synapse_colmap["pre"]].isin(ids)]
         raw = pd.concat(frames, ignore_index=True) if len(frames) > 1 else frames[0]
-        idcol = ds._synapse_colmap.get("id")
-        if len(frames) > 1 and idcol in raw.columns:
-            raw = raw.drop_duplicates(subset=[idcol], ignore_index=True)
 
         return schemas.normalize_synapses(
             raw, ds, colmap=ds._synapse_colmap, version=v, units=units

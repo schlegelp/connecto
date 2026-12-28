@@ -67,6 +67,7 @@ fw.connectivity.synapse_counts("DA1_lPN")
 ```
 
 `pre` = outgoing synapses, `post` = incoming. Add `by_roi=True` to split by neuropil.
+`edges(rois=["LH_R"])` counts only the synapses in the neuropils that you name.
 
 ## Individual synapses
 
@@ -101,7 +102,7 @@ fw.connectivity.synapses("DA1_lPN", units="um")   # or ask for micrometres
 ### Filtering synapses
 
 ```python
-fw.connectivity.synapses("DA1_lPN", min_score=50)        # cleft score
+hb.connectivity.synapses("DA1_lPN", min_score=0.9)       # confidence
 fw.connectivity.synapses("DA1_lPN", rois=["LH_L"])       # by neuropil
 fw.connectivity.synapses("DA1_lPN", pre=True, post=False) # outgoing only
 ```
@@ -166,19 +167,19 @@ hb.rois.hierarchy()     # networkx.DiGraph
 
 ## Transmitters
 
-Five doors have per-synapse neurotransmitter predictions: `flywire` (CAVE),
-`flywire-production`, `banc` (**both** backends), `malecns` and `manc`. The models differ
+Four datasets have per-synapse neurotransmitter predictions: `flywire`, for its older
+synapses only, `banc` (**both** backends), `malecns` and `manc`. The models differ
 in how many classes they have — FlyWire six, male-CNS seven, BANC eight, MANC three plus
 an explicit `unknown` — so `nt` can only ever say what that dataset's classifier was
 trained to say. FlyWire has plenty of histaminergic photoreceptors and its `nt` will
 never call one, because histamine is not one of its six classes.
 
-FlyWire's predictions are on the **CAVE door** only; the neuPrint mirror's `Synapse`
-nodes do not carry them, so ask the door that has them:
+FlyWire has [two sets of synapses](../guides/datasets.md#flywire-flywire-fafb-public-release),
+and only the older one comes with transmitters:
 
 ```python
-fw_cave = cn.FlyWire(backend="cave")
-fw_cave.connectivity.transmitters("DA1_lPN")
+fw_old = cn.FlyWire(synapses="buhmann")
+fw_old.connectivity.transmitters("DA1_lPN")
 ```
 
 ```
@@ -206,12 +207,13 @@ Available: annotations, connectivity, meshes, roi_connectivity, rois, segmentati
 skeletons, somas, synapse_scores, synapses.
 ```
 
-Ask the neuPrint-backed *FlyWire* and you get the same refusal — but with a way out,
-because that dataset does have transmitters, just not through that door:
+Ask *FlyWire* for them with its newer synapses and you get the same refusal — but with a
+way out:
 
 ```
 CapabilityError: FlyWire (FAFB) public release (neuprint) does not support
-nt_per_synapse. ... The cave backend does: cn.get_dataset("flywire", backend="cave").
+nt_per_synapse. ... With its 'buhmann' synapses it does:
+cn.get_dataset("flywire", synapses="buhmann", backend="cave").
 ```
 
 ### Two doors, two model runs
@@ -252,6 +254,36 @@ has already taken the argmax, so it can only give you `nt` and `nt_confidence`. 
 CAVE's table only covers synapses of size ≥ 5, so some synapses come back with `nt` null
 — asking for transmitters never changes *which* synapses you get, only what is known
 about them.
+
+## All edges at once
+
+A server is made for questions about some neurons. For *all* of them, use the file that the
+authors published with the release. connecto downloads it once:
+
+```python
+hb = cn.Hemibrain()
+hb.connectivity.edges(via="file")                  # every edge
+hb.connectivity.edges(via="file", min_weight=5)
+hb.connectivity.edges("DA1_lPN", via="file")       # works for some neurons, too
+```
+
+| Dataset | Download | Covers |
+|---|---|---|
+| `Hemibrain()` | 81 MB | connections between traced neurons |
+| `MaleCNS()`, v0.9, v1.0 and v1.0.1 | 1.1–1.2 GB | everything, like the server |
+| `FlyWire()`, 783 | 276 MB | connections between proofread neurons |
+
+Weights are those of the server. What differs is which partners there are: servers also
+count synapses with fragments that belong to no neuron, and in two of the files those are
+left out. For a typical hemibrain neuron that is most of its edges, though they have few
+synapses each. `edges.attrs["connecto"]["partners"]` says what you have.
+
+- FlyWire has another file for its older synapses (850 MB), which
+  `FlyWire(synapses="buhmann")` uses.
+- All of the male CNS is 152 million edges, or 3 GB in memory. `min_weight=3` brings it
+  down to 23 million.
+- With the cache switched off (`CONNECTO_NO_CACHE`), the file is downloaded for every call.
+- `by_roi=`, `rois=` and `extra=` need the server.
 
 ## Caching
 

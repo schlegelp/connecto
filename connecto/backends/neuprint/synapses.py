@@ -65,7 +65,7 @@ def fetch_synapses_with_transmitters(
     # that straddle a border.
     src_crit = SC(matchvar="ns", client=client)
     src_crit.type = "pre"
-    tgt_crit = SC(matchvar="ms", rois=rois, client=client)
+    tgt_crit = SC(matchvar="ms", rois=rois, primary_only=False, client=client)
     tgt_crit.type = "post"
     conditions = "\n".join(
         crit.condition("n", "m", "ns", "ms", prefix=12, comments=False)

@@ -22,6 +22,7 @@ __all__ = [
     "Cap",
     "BackendSpec",
     "AnnotationSource",
+    "EdgeFile",
     "SparseVolSource",
     "SupervoxelLookupSource",
     "DatasetSpec",
@@ -180,11 +181,34 @@ BACKEND_LIMITS: Mapping[str, frozenset[Cap]] = {
             # soon as the code was written. It is a per-*dataset* fact: banc, manc
             # and male-cns carry `ntGabaProb` & co. on their Synapse nodes and now
             # declare it; hemibrain and fish2 have no such properties, and FlyWire's
-            # mirror carries them on Neuron nodes but not Synapse ones - so that one
-            # says so on its own BackendSpec. See `BackendSpec.nt_columns`.
+            # mirror carries them on Neuron nodes but not Synapse ones. See
+            # `BackendSpec.nt_columns`.
         }
     ),
 }
+
+
+@dataclass(frozen=True)
+class EdgeFile:
+    """Every edge of a release in one file, as published by its authors.
+
+    Belongs to one version seen through one backend, because it must give the same
+    weights as asking that backend. FlyWire, for one, has two sets of synapses and a
+    file for each. Compare them before adding one.
+    """
+
+    url: str  # a Feather file, a .csv.gz, or a CSV file in a .tar.gz
+    columns: tuple[str, str, str]  # what it calls `pre`, `post` and `weight`
+    size: str  # for a person deciding whether to download it
+    # Which neurons it covers, if not everything that the server does: "traced neurons".
+    # Most files leave out synapses with fragments that belong to no neuron.
+    partners: str = ""
+    member: str = ""  # path of the CSV file in the archive
+    split: bool = False  # has a row for each neuropil of a connection
+
+    @property
+    def is_feather(self) -> bool:
+        return self.url.endswith(".feather")
 
 
 @dataclass(frozen=True)
@@ -239,9 +263,14 @@ class BackendSpec:
 
     # --- CAVE table wiring. None means "probe at runtime".
     synapse_table: str | None = None
+    # ...for live queries, if `synapse_table` is a view, which only exists for versions
+    live_synapse_table: str | None = None
     edge_view: str | None = None  # pre-aggregated edges; much faster than synapses
     nucleus_table: str | None = None
     proofreading_table: str | None = None
+
+    # Version -> the file with all of its edges, for `edges(via="file")`.
+    edge_files: Mapping[str, EdgeFile] = field(default_factory=dict)
 
     # What the synapse table calls its confidence score. FlyWire says `cleft_score`;
     # FANC says plain `score`. Same concept, different column - so this is a name,
@@ -303,6 +332,7 @@ class BackendSpec:
             self, "missing_capabilities", frozenset(self.missing_capabilities)
         )
         object.__setattr__(self, "nt_columns", dict(self.nt_columns))
+        object.__setattr__(self, "edge_files", dict(self.edge_files))
         # A raw column may map only onto the canonical vocabulary. Caught here
         # because the alternative is an `nt` column whose values are a spelling
         # nobody else uses, discovered when a cross-dataset comparison finds no
@@ -381,6 +411,11 @@ class AnnotationSource:
     # FlyWire and aedes are on flytable; BANC's `banc_meta` is on the cloud. Ignored
     # for non-seatable kinds; the name maps to a URL in `connecto.sources.seatable`.
     instance: str = "flytable"
+
+    # What units its positions are in: "nm" or "voxel". None means those of the backend.
+    # A table need not agree with the server next to it. FlyWire's annotations give the
+    # soma in voxels, while its synapses are in nanometres on either backend.
+    position_units: str | None = None
 
     # Field priorities that apply only when *this* source is the one being read,
     # overlaid on `DatasetSpec.fields`.
@@ -586,6 +621,11 @@ class DatasetSpec:
 
     capabilities: frozenset[Cap] = frozenset()
 
+    # The name of the synapses that this counts, if the dataset has more than one set
+    # of them, and the backends that serve each of the others. FlyWire does.
+    synapses: str = ""
+    variants: Mapping[str, tuple[BackendSpec, ...]] = field(default_factory=dict)
+
     # A couple of IDs known to exist. Exists purely so the conformance suite can
     # run the same assertions against every registered dataset.
     example_ids: tuple[int, ...] = ()
@@ -695,6 +735,25 @@ class DatasetSpec:
         raise ValueError(
             f"{self.label} has no annotation source {name!r}. Available: {available}."
         )
+
+    def with_synapses(self, name: str | None) -> DatasetSpec:
+        """This dataset with another of its sets of synapses. None for the default."""
+        if name in (None, self.synapses):
+            return self
+        if name in self.variants:
+            return self.evolve(
+                label=f"{self.label}, {name.capitalize()} synapses",
+                synapses=name, backends=self.variants[name], variants={},
+            )
+        have = [repr(n) for n in (self.synapses, *self.variants) if n]
+        raise ValueError(
+            f"{self.label} has no synapses called {name!r}. "
+            + (f"Choose from {', '.join(have)}." if have else "It only has one set of them.")
+        )
+
+    @property
+    def with_other_synapses(self) -> tuple[DatasetSpec, ...]:
+        return tuple(self.with_synapses(name) for name in self.variants)
 
     def evolve(self, **changes) -> DatasetSpec:
         """Return a copy with the given fields replaced."""

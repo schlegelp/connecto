@@ -58,8 +58,8 @@ same snapshot, because their raw frames differ.
 ## Live sources
 
 Version-in-the-key is enough only when the source is *frozen at that version*. Most are:
-a CAVE annotation table is materialization-scoped, and FlyWire's public GitHub TSV is a
-per-release file. For those, the version is the whole story and the cache is permanent.
+a CAVE annotation table is materialization-scoped, and a published edge file belongs to one
+release. For those, the version is the whole story and the cache is permanent.
 
 Some annotation sources are not frozen, and this is the one place a version key is not
 enough:
@@ -68,24 +68,26 @@ enough:
   its own. FlyWire is pinned at materialization 783 *forever*, so its `(dataset, version)`
   never turns over — a naïve cache would serve the first snapshot until you cleared it by
   hand.
+- **Files on GitHub**, such as FlyWire's public annotations, are read from the main branch,
+  where corrections still go in.
 - **neuPrint** instances like maleCNS and fish2 are re-curated in place, under the *same*
   version tag.
 
 So for these, connecto folds a **freshness token** into the key — one the source cheaply
 reports and that changes exactly when its content does: SeaTable's `COUNT(*)` and
 `MAX(_mtime)` (a delete drops the count, any edit bumps the mtime), neuPrint's
-`lastDatabaseEdit`. The token is checked once per handle. A frozen dataset yields a
-constant token and caches forever; a live one turns the key over the moment it is edited,
-and the superseded entry is deleted so it does not accumulate. The upshot: **you never
+`lastDatabaseEdit`, and the fingerprint (`ETag`) that GitHub sends for a file. The token is
+checked once per handle. A frozen dataset yields a constant token and caches forever; a live
+one turns the key over the moment it is edited, and the superseded entry is deleted so it
+does not accumulate. The upshot: **you never
 have to `clear()` to see an upstream edit** — a new handle picks it up on its own.
 
 **Clio** is live too, but does not say when it was last edited. The same goes for anything
 read from CAVE with `version="live"`. These are never stored on disk: each handle
 downloads them once.
 
-If a freshness probe can't run (no SeaTable token, say), connecto falls back to the
-version-scoped key rather than failing the query — no worse than before, and loud when it
-matters because the *fetch* itself would then raise a credential error.
+If the source cannot be asked, connecto uses the newest copy it has and warns you
+that it may be out of date.
 
 ## Managing it
 
