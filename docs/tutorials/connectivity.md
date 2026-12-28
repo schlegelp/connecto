@@ -220,8 +220,8 @@ BANC is the one dataset with per-synapse transmitters through *both* backends, a
 are **not the same predictions**:
 
 ```python
-cn.BANC().connectivity.transmitters(720575941350526512)                 # neuPrint
-cn.BANC(backend="cave").connectivity.transmitters(720575941350526512)   # CAVE
+cn.BANC(backend="neuprint").connectivity.transmitters(720575941350526512)
+cn.BANC(backend="cave").connectivity.transmitters(720575941350526512)
 ```
 
 ```
@@ -236,7 +236,7 @@ is a different run of the same eight-class model. Neither is wrong, and connecto
 pick for you. It records which one you have:
 
 ```python
-syn = cn.BANC().connectivity.synapses(x, transmitters=True)
+syn = cn.BANC(backend="neuprint").connectivity.synapses(x, transmitters=True)
 syn.attrs["connecto"]["transmitters"]
 ```
 

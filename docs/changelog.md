@@ -38,11 +38,44 @@ are listed under **Changed** rather than left for you to find.
 
 ### Changed
 
+- **BANC defaults to CAVE**, for connectivity and for annotations, which needs a CAVE
+  login. neuprint.janelia.org does not list `banc:v888`, so `BANC()` raised
+  `NoSuchVersionError`. `BANC(backend="neuprint")` is still there for when it does.
+- Needs `caveclient` 8.3.1 or newer. Before that, `client.l2cache.get_l2data_table`
+  returned arbitrary numbers where the L2 cache has no value. connecto worked around it,
+  but your own calls through `ds.client` did not.
 - `locs_to_segments` and `locs_to_supervoxels` return 0 for a point with a NaN or
   infinite coordinate, on every route. Reading the volume used to turn such a point
   into a garbage voxel index.
 - `neuron_to_segments` looks up all neurons' nodes in one go rather than one neuron
   at a time. Same rows, same order.
+- Clio annotations, and annotations and edges from CAVE with `version="live"`, are no
+  longer cached on disk. They can change without any sign of it, so a stored copy could be
+  out of date. Annotations are downloaded once per handle.
+- `AnnotationSource` has no option `chunked` any more. Every table is now read in parts
+  if it has to be.
+
+### Fixed
+
+- **CAVE results were cut off at 500,000 rows.** The server returns no more than that per
+  request and only says so in a header, which connecto ignored. Synapses, edges, somas
+  and annotations are now requested in smaller parts whenever that happens. As an
+  example, the inputs of 420 MICrONS neurons came back as 500,000 synapses instead of
+  730,982. If the rest cannot be had, `IncompleteResultError` is raised.
+- **BANC's CAVE annotations could miss rows and hold others twice**
+  (`annotations="cave"`). They were read page by page, but the server does not keep the
+  order of rows between pages, and its count of rows is too low. A test in December 2026
+  missed 188,598 of 1,994,371 rows. They are now read by ranges of row IDs.
+- `annotations.get(version=...)` on a CAVE table returned the annotations of the handle's
+  own version instead.
+- Copies of CAVE annotations and edges that were cached by earlier versions are not used
+  any more, since they may be incomplete.
+- **Clio annotations for the male CNS came back empty**, or not at all. The name of the
+  dataset was passed as a filter on neurons, and it was not a name that Clio knows. `type`,
+  `side` and `nt` are now filled from Clio's columns, too. A rejected Clio token
+  is no longer reported as a problem with the neuPrint token.
+- connecto's own connection to Clio no longer becomes the default for your calls of
+  `clio`, which could then go to the wrong dataset.
 
 ## [0.3.0] - 2026-09-29
 

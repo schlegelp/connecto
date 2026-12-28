@@ -240,8 +240,8 @@ cn.capability_matrix()
 ```
                      backend  annotations  connectivity  synapses  synapse_scores  nt_per_synapse  roi_connectivity   rois  skeletons  meshes  l2cache  segmentation  chunkedgraph  voxels  proofreading  somas   live  neuroglancer
 aedes                   cave         True          True      True           False           False             False  False       True    True     True          True          True    True         False   True   True          True
-banc                neuprint         True          True      True           False            True              True   True      False   False    False         False         False   False         False   True  False         False
 banc                    cave         True          True      True           False            True              True  False       True    True     True          True          True    True         False   True  False          True
+banc                neuprint         True          True      True           False            True              True   True      False   False    False         False         False   False         False   True  False         False
 fanc                    cave         True          True      True            True           False             False  False       True    True     True          True          True    True          True   True   True          True
 fish2               neuprint         True          True      True            True           False              True   True       True    True    False         False         False    True         False   True  False         False
 flywire             neuprint         True          True      True            True           False              True   True       True    True    False          True         False   False         False   True  False          True

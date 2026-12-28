@@ -79,6 +79,10 @@ constant token and caches forever; a live one turns the key over the moment it i
 and the superseded entry is deleted so it does not accumulate. The upshot: **you never
 have to `clear()` to see an upstream edit** — a new handle picks it up on its own.
 
+**Clio** is live too, but does not say when it was last edited. The same goes for anything
+read from CAVE with `version="live"`. These are never stored on disk: each handle
+downloads them once.
+
 If a freshness probe can't run (no SeaTable token, say), connecto falls back to the
 version-scoped key rather than failing the query — no worse than before, and loud when it
 matters because the *fetch* itself would then raise a credential error.
@@ -103,7 +107,7 @@ export CONNECTO_NO_CACHE=1     # disable entirely
 
 Frames are stored as Feather, which preserves dtypes — a cache that round-tripped
 through CSV would give you back `float64` root IDs, and you would be back to the very
-bug the `caveclient>=8.0` pin exists to avoid. The few frames Arrow cannot hold — a
+bug that needing `caveclient` 8 or newer exists to avoid. The few frames Arrow cannot hold — a
 SeaTable table with an object column that mixes `int` and `str`, say — fall back to
 pickle rather than silently not caching at all; either way a cache hit is exactly what
 a miss would have returned.

@@ -382,8 +382,6 @@ class AnnotationSource:
     # for non-seatable kinds; the name maps to a URL in `connecto.sources.seatable`.
     instance: str = "flytable"
 
-    chunked: bool = False  # fetch in chunks (BANC's codex_annotations needs this)
-
     # Field priorities that apply only when *this* source is the one being read,
     # overlaid on `DatasetSpec.fields`.
     #

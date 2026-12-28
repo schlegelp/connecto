@@ -4,8 +4,8 @@ BANC is the reason connecto treats backend and dataset as orthogonal: it is serv
 by CAVE (``brain_and_nerve_cord_public``, materialization 888) *and* by neuPrint
 (``banc:v888``) - the same snapshot, two backends. So::
 
-    connecto.BANC()                 # neuPrint, the default
-    connecto.BANC(backend="cave")   # CAVE - for the chunkedgraph and the L2 cache
+    connecto.BANC()                     # CAVE, the default
+    connecto.BANC(backend="neuprint")   # neuPrint - quicker, and it has ROIs
 
 which also gives us a real test that the normalisation is genuine rather than
 aspirational: both should return the same edges.
@@ -51,8 +51,37 @@ BANC_SPEC = DatasetSpec(
         "data": "gs://lee-lab_brain-and-nerve-cord-fly-connectome",
     },
     backends=(
-        # neuPrint first, and therefore the default: same snapshot, far quicker, and
-        # it ships an ROI hierarchy that the CAVE datastack has no equivalent of.
+        # CAVE first, and therefore the default, because neuprint.janelia.org does not
+        # list `banc:v888` (December 2026). Once it does, moving neuPrint back to the
+        # front, here and in `annotation_sources`, makes it the default again: it is
+        # the quicker of the two.
+        BackendSpec(
+            "cave",
+            "brain_and_nerve_cord_public",
+            default_version=888,
+            synapse_table="synapses_v2",
+            nucleus_table="somas_v1a",
+            # Not columns on the synapse table: BANC keeps its predictions in a
+            # separate table, already argmaxed - one row per predicted synapse with
+            # the winning transmitter and its probability. Same eight classes as the
+            # neuPrint copy, but this door cannot give you the runner-up.
+            #
+            # The *view*, not the `synapses_v2_nt_prediction_5` reference table it
+            # wraps, and that is not cosmetic: the reference table can only be
+            # filtered by its own `target_id`, so using it would mean fetching the
+            # synapses, collecting their ids and sending them back as a filter - two
+            # round trips and a filter list the size of the neuron. The view exposes
+            # `pre_pt_root_id`/`post_pt_root_id`, so it takes the *same* filter as
+            # the synapse query, and it has already done the left join server-side.
+            #
+            # Only synapses of size >= 5 were predicted, so this covers a subset.
+            # connecto joins it onto the synapse frame rather than querying it
+            # instead, so `transmitters=True` returns the same synapses as
+            # `transmitters=False` - the unpredicted ones just have a null `nt`.
+            nt_table="synapses_v2_nt_prediction_5_human_readable",
+        ),
+        # Same snapshot, far quicker, and it ships an ROI hierarchy that the CAVE
+        # datastack has no equivalent of.
         #
         # It is, for now, a *connectivity* mirror. `banc:v888` hosts no skeleton store
         # (HTTP 400: "no store found supporting the datatype and dataset") and BANC
@@ -101,35 +130,20 @@ BANC_SPEC = DatasetSpec(
                 "tyramine",
             ),
         ),
-        BackendSpec(
-            "cave",
-            "brain_and_nerve_cord_public",
-            default_version=888,
-            synapse_table="synapses_v2",
-            nucleus_table="somas_v1a",
-            # Not columns on the synapse table: BANC keeps its predictions in a
-            # separate table, already argmaxed - one row per predicted synapse with
-            # the winning transmitter and its probability. Same eight classes as the
-            # neuPrint copy, but this door cannot give you the runner-up.
-            #
-            # The *view*, not the `synapses_v2_nt_prediction_5` reference table it
-            # wraps, and that is not cosmetic: the reference table can only be
-            # filtered by its own `target_id`, so using it would mean fetching the
-            # synapses, collecting their ids and sending them back as a filter - two
-            # round trips and a filter list the size of the neuron. The view exposes
-            # `pre_pt_root_id`/`post_pt_root_id`, so it takes the *same* filter as
-            # the synapse query, and it has already done the left join server-side.
-            #
-            # Only synapses of size >= 5 were predicted, so this covers a subset.
-            # connecto joins it onto the synapse frame rather than querying it
-            # instead, so `transmitters=True` returns the same synapses as
-            # `transmitters=False` - the unpredicted ones just have a null `nt`.
-            nt_table="synapses_v2_nt_prediction_5_human_readable",
-        ),
     ),
     annotation_sources=(
-        # neuPrint first, and therefore the default. Its `bodyId` *is* the CAVE root
-        # ID at materialization 888, so it joins onto everything either backend
+        # First, and therefore the default: see `backends`.
+        #
+        # codex_annotations is long-format: one row per (root_id, key, value),
+        # with 32 distinct keys where other datasets would have 32 columns.
+        AnnotationSource(
+            "cave",
+            "cave_table",
+            "codex_annotations",
+            id_column="pt_root_id",
+            pivot=("classification_system", "cell_type"),
+        ),
+        # Its `bodyId` *is* the CAVE root ID at materialization 888, so it joins onto everything either backend
         # returns, and unlike `codex_annotations` it needs no CAVE login - which
         # matters most on the neuPrint door, where annotations were the one thing
         # still reaching across to CAVE.
@@ -157,17 +171,6 @@ BANC_SPEC = DatasetSpec(
                 # returning 0 of 18. See `AnnotationSource.fields`.
                 "side": (),
             },
-        ),
-        # codex_annotations is long-format: one row per (root_id, key, value),
-        # with 32 distinct keys where other datasets would have 32 columns. It also
-        # reliably fails to download in one request, hence chunked=True.
-        AnnotationSource(
-            "cave",
-            "cave_table",
-            "codex_annotations",
-            id_column="pt_root_id",
-            chunked=True,
-            pivot=("classification_system", "cell_type"),
         ),
         # BANC's live annotations live on the *official* SeaTable cloud (base
         # `banc_meta`), not the lab's own flytable instance - so `instance="seatable"`.
@@ -222,7 +225,7 @@ register(BANC_SPEC)
 
 
 def BANC(**kwargs):
-    """BANC. Defaults to neuPrint; pass ``backend="cave"`` for the CAVE copy."""
+    """BANC. Defaults to CAVE; pass ``backend="neuprint"`` for the neuPrint copy."""
     from ..backends import build
 
     return build(BANC_SPEC, **kwargs)

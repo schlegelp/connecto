@@ -17,7 +17,28 @@ import pandas as pd
 
 from ..core.spec import MULTI_SEP, AnnotationSource
 
-__all__ = ["borrow", "fetch", "freshness"]
+__all__ = ["borrow", "cache_revision", "fetch", "freshness", "is_cacheable"]
+
+
+def cache_revision(source: AnnotationSource) -> str:
+    """Changes when connecto fixes how it reads a source, to disown older copies."""
+    if source.kind == "cave_table":
+        from ..backends.cave.query import CACHE_REVISION
+
+        return CACHE_REVISION
+    return ""
+
+
+def is_cacheable(source: AnnotationSource, version) -> bool:
+    """Whether a table may be kept on disk.
+
+    Not if it can change without there being a sign of it, as there would be no telling
+    when a stored copy is out of date. That is clio, and a CAVE table read live. The
+    other live sources have a token for it, see :func:`freshness`.
+    """
+    if source.kind == "cave_table":
+        return not getattr(version, "is_live", False)
+    return source.kind != "clio"
 
 
 def borrow(ds, kind: str):

@@ -494,6 +494,7 @@ class Dataset(ABC):
 
     # Column maps: backend-declared, consumed by connecto.core.schemas.
     _edge_colmap: dict = {}
+    _edge_cache_revision: str = ""  # part of the key of cached edges
     _synapse_colmap: dict = {}
     _skeleton_colmap: dict = {}
 

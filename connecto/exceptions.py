@@ -80,6 +80,14 @@ class ConnectoAuthError(ConnectoError):
         self.server = server
 
 
+class IncompleteResultError(ConnectoError):
+    """The server returned only part of the rows, and there is no way to get the rest.
+
+    Raised instead of returning them: connectivity that is missing rows looks just
+    like connectivity that is not.
+    """
+
+
 class CapabilityError(ConnectoError, NotImplementedError, AttributeError):
     """A dataset does not support a requested feature.
 

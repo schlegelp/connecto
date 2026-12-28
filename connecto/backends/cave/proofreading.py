@@ -22,7 +22,7 @@ class Proofreading(_Namespace):
         v = ds._resolve_version_arg(version)
         ids = ds.ids(x, version=version)
 
-        df = ds.client.materialize.query_table(
+        df = ds._query(
             table,
             filter_in_dict={"pt_root_id": ids.tolist()},
             **ds._mat_kwargs(v),

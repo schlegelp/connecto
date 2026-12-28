@@ -24,6 +24,9 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
+          # Pinned for the same reason as the lint job in ci.yml: the locked pyarrow has
+          # no wheel for 3.14, and compiling it needs a C++ library that is not there.
+          python-version: "3.13"
 
       # The reference pages are generated from the docstrings, so connecto itself
       # has to be importable - `--extra docs` installs the package alongside

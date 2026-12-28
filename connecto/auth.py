@@ -319,6 +319,8 @@ def _message(
         ]
         if service == "cave":
             lines += [f"  1. Get a new token: {_token_url(server)}"]
+        elif service == "clio":
+            lines += ["  1. Get a new token: https://clio.janelia.org (in the settings)"]
         else:
             lines += ["  1. Get a new token: https://neuprint.janelia.org/account"]
         lines += [f'  2. co.set_token("{service}", "<token>")']

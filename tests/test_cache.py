@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pandas as pd
 import pytest
 
@@ -218,3 +220,64 @@ def test_a_live_neuprint_source_gets_a_freshness_token():
 
     m = cn.get_dataset("malecns")
     assert freshness(m.spec.annotation_source("neuprint"), m, m.version)
+
+
+def test_clio_is_read_again_by_every_handle(cache_root):
+    """It is edited all the time, and does not say when it last was."""
+    from connecto.core.namespaces import Annotations
+    from connecto.core.spec import AnnotationSource
+
+    fetched = []
+
+    class DS:
+        name = label = "malecns"
+
+        def _fetch_annotations(self, source, version):
+            fetched.append(source.name)
+            return pd.DataFrame({"bodyid": [1]})
+
+    src = AnnotationSource("clio", "clio", "CNS", id_column="bodyid")
+    for _ in range(2):
+        handle = Annotations(DS())
+        handle._table(src, "v1")
+        handle._table(src, "v1")  # but only once by the same one
+    assert len(fetched) == 2
+
+
+def test_cave_tables_cached_before_the_fix_are_not_used(cache_root):
+    from connecto.core.namespaces import Annotations
+    from connecto.core.spec import AnnotationSource
+
+    src = AnnotationSource("cave", "cave_table", "codex_annotations")
+    old = _cache.CacheEntry("banc", "v1", "annotations_cave", src.location, None)
+    old.write(pd.DataFrame({"root_id": [1, 1]}))
+
+    class DS:
+        name = label = "banc"
+
+        def _fetch_annotations(self, source, version):
+            return pd.DataFrame({"root_id": [1, 2]})
+
+    assert Annotations(DS())._table(src, "v1")["root_id"].tolist() == [1, 2]
+    assert not old.exists()
+
+
+@pytest.mark.parametrize("kind", ["clio", "cave_table"])
+def test_live_annotations_are_not_stored(kind):
+    from connecto.core.spec import AnnotationSource
+    from connecto.sources import is_cacheable
+
+    live, frozen = SimpleNamespace(is_live=True), SimpleNamespace(is_live=False)
+    src = AnnotationSource("x", kind, "table")
+    assert not is_cacheable(src, live)
+    assert is_cacheable(src, frozen) == (kind == "cave_table")
+
+
+def test_edges_cached_before_the_fix_are_not_used(cache_root):
+    """Parts of a key are joined as they are, so a revision must not look like a number:
+    `min_weight=1` at revision 2 would be `min_weight=12` from before."""
+    from connecto.backends.cave.query import CACHE_REVISION
+
+    new = _cache.CacheEntry("ds", "v1", "edges", "ids", 1, CACHE_REVISION)
+    olds = [_cache.CacheEntry("ds", "v1", "edges", "ids", w) for w in range(1, 1000)]
+    assert new.path not in {old.path for old in olds}

@@ -88,7 +88,7 @@ cn.list_datasets()
 ```
                  name                          label                  species        backends                     annotations  public
 0               aedes         Aedes (mosquito brain)            Aedes aegypti            cave                        flytable   False
-1                banc    BANC (brain and nerve cord)  Drosophila melanogaster  neuprint, cave                  cave, flytable    True
+1                banc    BANC (brain and nerve cord)  Drosophila melanogaster  cave, neuprint        cave, neuprint, flytable    True
 2                fanc              FANC (female VNC)  Drosophila melanogaster            cave                            cave   False
 3               fish2       fish2 (larval zebrafish)              Danio rerio        neuprint                        neuprint   False
 4             flywire  FlyWire (FAFB) public release  Drosophila melanogaster  neuprint, cave                public, flytable    True

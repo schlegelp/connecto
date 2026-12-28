@@ -167,14 +167,16 @@ def _from_clio(uuid: str, dataset: str, name: str) -> tuple[str, str] | None:
     than a name map, which would silently rot when a dataset is re-released.
     """
     try:
-        import clio
+        import clio  # noqa: F401
     except ModuleNotFoundError:
         return None
+
+    from ..sources.clio import connect
 
     datasets = None
     for cand in _clio_candidates(dataset, name):
         try:
-            datasets = clio.Client(dataset=cand).fetch_datasets()
+            datasets = connect(cand).fetch_datasets()
             break
         except Exception:
             continue

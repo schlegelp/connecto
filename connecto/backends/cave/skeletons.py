@@ -277,10 +277,10 @@ def l2_info(
 ) -> pd.DataFrame:
     """Level-2 chunk attributes for one neuron, one column per component.
 
-    Split here rather than by caveclient, which is the whole point. caveclient fills
-    a *missing* attribute with ``np.empty`` - uninitialised memory - instead of NaN
-    (``l2cache._flatten_pca``, ``_flatten_rep_coord``), so a chunk the cache has no
-    axis or no position for arrives as whatever bytes were lying around. Freshly
+    Split here rather than by caveclient, which is the whole point. Before 8.3.1,
+    caveclient filled a *missing* attribute with ``np.empty`` - uninitialised memory -
+    instead of NaN (``l2cache._flatten_pca``, ``_flatten_rep_coord``), so a chunk the
+    cache has no axis or no position for arrived as whatever bytes were lying around. Freshly
     mapped pages are zero-filled, which is why it usually looks like a zero vector;
     reused ones are not, and then a chunk with no axis turns up with a norm of 3e-30
     and is indistinguishable from a real one. A chunk with no *position* is worse: it
