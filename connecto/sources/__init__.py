@@ -79,7 +79,7 @@ def freshness(source: AnnotationSource, ds, version):
     if source.kind == "seatable":
         from .seatable import seatable_freshness
 
-        return seatable_freshness(source, ds) or UNKNOWN
+        return seatable_freshness(source, ds)
     if source.kind == "neuprint":
         from .neuprint_source import neuprint_freshness
 
@@ -87,7 +87,7 @@ def freshness(source: AnnotationSource, ds, version):
     if source.kind == "github_tsv":
         from .github_tsv import github_freshness
 
-        return github_freshness(source, version) or UNKNOWN
+        return github_freshness(source, version)
     return None
 
 

@@ -343,6 +343,7 @@ def normalize_annotations(
     fields: dict[str, tuple[str, ...]] | None = None,
     version=None,
     units: str = "nm",
+    position_units: str | None = None,
 ) -> pd.DataFrame:
     """Add canonical columns to an annotation frame; keep every raw column.
 
@@ -444,16 +445,11 @@ def normalize_annotations(
             df = df.rename(columns={canon: f"{canon}_raw"})
 
     soma_cols = fields.get("soma")
-    if soma_cols and len(soma_cols) == 1 and soma_cols[0] in df.columns:
-        # One column of "x,y,z"
-        xyz = df[soma_cols[0]].astype("string").str.split(",", expand=True)
-        soma_cols = ("soma_x", "soma_y", "soma_z")
-        df[list(soma_cols)] = xyz.reindex(columns=range(3)).to_numpy()
     if soma_cols and len(soma_cols) == 3:
         for axis, col in zip("xyz", soma_cols):
             if col in df.columns:
                 df[f"soma_{axis}"] = pd.to_numeric(df[col], errors="coerce")
-        df = _rescale(df, ("soma_",), ds, units)
+        df = _rescale(df, ("soma_",), ds, units, have=position_units)
 
     df = _coerce(df, ANNOTATION_DTYPES)
 

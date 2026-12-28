@@ -86,7 +86,7 @@ have to `clear()` to see an upstream edit** — a new handle picks it up on its 
 read from CAVE with `version="live"`. These are never stored on disk: each handle
 downloads them once.
 
-If SeaTable or GitHub cannot be asked, connecto uses the newest copy it has and warns you
+If the source cannot be asked, connecto uses the newest copy it has and warns you
 that it may be out of date.
 
 ## Managing it

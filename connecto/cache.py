@@ -39,8 +39,6 @@ import os
 import re
 import shutil
 from contextlib import contextmanager
-from copy import copy
-from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -108,18 +106,6 @@ class CacheEntry:
             if f.name not in keep:
                 f.unlink(missing_ok=True)
 
-    def superseding(self) -> bool:
-        """True if writing this entry would replace a *different* one in its family.
-
-        For user feedback only: it distinguishes "the source changed, so we are
-        refreshing a stale cache" from "nothing was cached, so we are downloading
-        fresh". A live source whose freshness token turned over leaves an older file
-        behind that :meth:`supersede` will then remove.
-        """
-        d, prefix = self._family
-        keep = {self.path.name, self._pickle.name}
-        return any(f.name not in keep for f in d.glob(f"{prefix}*"))
-
     def _hit(self) -> Path | None:
         """The stored file for this key, Feather preferred, or None."""
         if not enabled():
@@ -133,25 +119,17 @@ class CacheEntry:
     def exists(self) -> bool:
         return self._hit() is not None
 
-    def latest(self) -> CacheEntry | None:
-        """The newest entry in the family, under whichever freshness token, or None."""
+    def latest(self) -> Path | None:
+        """The newest file in the family, under whichever freshness token, or None."""
+        if not enabled():
+            return None
         d, prefix = self._family
         files = [f for f in d.glob(f"{prefix}*") if f.suffix in (".feather", ".pkl")]
-        if not files or not enabled():
-            return None
-        entry = copy(self)
-        newest = max(files, key=lambda f: f.stat().st_mtime)
-        entry.path = newest.with_suffix(".feather")
-        entry._pickle = newest.with_suffix(".pkl")
-        return entry
+        return max(files, key=lambda f: f.stat().st_mtime, default=None)
 
-    @property
-    def written(self) -> datetime:
-        return datetime.fromtimestamp(self._hit().stat().st_mtime)
-
-    def read(self) -> pd.DataFrame:
-        hit = self._hit()
-        return pd.read_pickle(hit) if hit.suffix == ".pkl" else pd.read_feather(hit)
+    def read(self, path: Path | None = None) -> pd.DataFrame:
+        path = path or self._hit()
+        return pd.read_pickle(path) if path.suffix == ".pkl" else pd.read_feather(path)
 
     def write(self, df: pd.DataFrame) -> pd.DataFrame:
         if not enabled():
@@ -171,7 +149,7 @@ class CacheEntry:
                 with replacing(self._pickle) as part:
                     df.to_pickle(part)
             except Exception:
-                self._pickle.unlink(missing_ok=True)
+                pass
         return df
 
 

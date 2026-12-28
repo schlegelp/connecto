@@ -120,7 +120,7 @@ _FLYTABLE = "main.info,optic_lobes.optic"
 # `pos_x/y/z`. All one argument away: `FlyWire(annotations="public")`.
 _ANNOTATIONS = (
     AnnotationSource(
-        "neuprint", "neuprint", id_column="bodyId",
+        "neuprint", "neuprint", id_column="bodyId", position_units="voxel",
         # Same concepts, neuPrint's spelling. Declared here rather than appended to
         # `_FIELDS` so the priority order within each source is exactly the order
         # that source intends - a dataset-wide union would only rank correctly for
@@ -138,8 +138,8 @@ _ANNOTATIONS = (
             "nt": ("predictedNt",),
         },
     ),
-    AnnotationSource("public", "github_tsv", ANNOTATIONS_URL, id_column="root_id"),
-    AnnotationSource("flytable", "seatable", _FLYTABLE, id_column="root_783", public=False),
+    AnnotationSource("public", "github_tsv", ANNOTATIONS_URL, id_column="root_id", position_units="voxel"),
+    AnnotationSource("flytable", "seatable", _FLYTABLE, id_column="root_783", public=False, position_units="voxel"),
 )
 
 _CAPS = {
@@ -221,7 +221,6 @@ FLYWIRE = DatasetSpec(
             # Pre-aggregated edges. Orders of magnitude cheaper than pulling every
             # synapse and grouping.
             edge_view="valid_connection_v2",
-            # Not for the neuPrint door: that one counts another set of synapses.
             edge_files={
                 "783": EdgeFile(
                     "https://zenodo.org/records/10676866/files/"
@@ -319,8 +318,8 @@ FLYWIRE_PRODUCTION = FLYWIRE.evolve(
     # only lines up for neurons untouched since 783, but that is a pre-existing limit
     # of a static annotation file, not something the FlyTable source should inherit.
     annotation_sources=(
-        AnnotationSource("public", "github_tsv", ANNOTATIONS_URL, id_column="root_id"),
-        AnnotationSource("flytable", "seatable", _FLYTABLE, id_column="root_id", public=False),
+        AnnotationSource("public", "github_tsv", ANNOTATIONS_URL, id_column="root_id", position_units="voxel"),
+        AnnotationSource("flytable", "seatable", _FLYTABLE, id_column="root_id", public=False, position_units="voxel"),
     ),
     example_ids=(),
 )

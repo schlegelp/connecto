@@ -75,7 +75,6 @@ _LHS = {"LHS": "left", "RHS": "right", "M": "center", "UNK": None}
 _NP = AnnotationSource("neuprint", "neuprint", id_column="bodyId")
 
 
-
 HEMIBRAIN = DatasetSpec(
     name="hemibrain",
     label="hemibrain",
@@ -131,10 +130,10 @@ HEMIBRAIN = DatasetSpec(
             "https://raw.githubusercontent.com/flyconnectome/flywire_annotations/"
             "main/supplemental_files/Supplemental_file5_hemibrain_meta.csv",
             id_column="bodyId",
+            position_units="voxel",
             fields={
                 "side": ("side",),
                 "class": ("cell_class",),
-                "soma": ("somaLocation",),
                 "status": (),
             },
         ),
@@ -147,7 +146,13 @@ HEMIBRAIN = DatasetSpec(
         "status": ("status", "statusLabel"),
         "soma": ("soma_x", "soma_y", "soma_z"),
     },
-    derive={"side_from_instance": ("instance", r"_([LRM])$")},
+    derive={
+        "side_from_instance": ("instance", r"_([LRM])$"),
+        # "x,y,z" in the file on GitHub. neuPrint's is split when it is fetched.
+        "soma_x": ("somaLocation", r"^([^,]+),"),
+        "soma_y": ("somaLocation", r"^[^,]+,([^,]+),"),
+        "soma_z": ("somaLocation", r",([^,]+)$"),
+    },
     side_map=_LRM,
     voxel_size=(8, 8, 8),
     template_space="JRCFIB2018Fraw",
@@ -335,6 +340,7 @@ MANC_SPEC = DatasetSpec(
     ),
     annotation_sources=(_NP,),
     fields={
+        "soma": ("soma_x", "soma_y", "soma_z"),
         "type": ("type", "systematicType", "instance"),
         "side": ("somaSide", "rootSide"),
         # Mapped by what the values *mean*, not by what the column is called.
@@ -395,6 +401,7 @@ FISH2 = DatasetSpec(
     mesh_lod=1,
     annotation_sources=(_NP,),
     fields={
+        "soma": ("soma_x", "soma_y", "soma_z"),
         "type": ("type", "proposedType", "connectivityType"),
         "side": ("somaSide",),
         "class": ("class",),

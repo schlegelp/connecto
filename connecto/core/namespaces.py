@@ -11,6 +11,7 @@ never ``ds.connectivity.get()``.
 from __future__ import annotations
 
 import warnings
+from datetime import datetime
 
 import numpy as np
 import pandas as pd
@@ -120,7 +121,7 @@ class Annotations(_Namespace):
         ann = schemas.normalize_annotations(
             table, ds, id_column=src.id_column,
             fields=ds._annotation_fields(src, fields),
-            version=v, units=units,
+            version=v, units=units, position_units=src.position_units,
         )
 
         if x is not None or filters:
@@ -170,22 +171,20 @@ class Annotations(_Namespace):
             return table
 
         token = freshness(src, ds, version)
-        if token is UNKNOWN:
-            token = None
-            stored = _cache.CacheEntry(ds.name, version, f"annotations_{src.name}").latest()
-            if stored is not None:
-                warnings.warn(
-                    f"{ds.label}: could not check {_source_phrase(src)} for changes to the "
-                    f"{src.name!r} annotations. Using the copy from "
-                    f"{stored.written:%Y-%m-%d}.",
-                    stacklevel=4,
-                )
-                table = self._memo[memo_key] = stored.read()
-                return table
+        unknown = token is UNKNOWN
         key = _cache.CacheEntry(
-            ds.name, version, f"annotations_{src.name}", src.location, token,
-            cache_revision(src),
+            ds.name, version, f"annotations_{src.name}", src.location,
+            None if unknown else token, cache_revision(src),
         )
+        if unknown and (stored := key.latest()) is not None:
+            date = datetime.fromtimestamp(stored.stat().st_mtime)
+            warnings.warn(
+                f"{ds.label}: could not check {_source_phrase(src)} for changes to the "
+                f"{src.name!r} annotations. Using the copy from {date:%Y-%m-%d}.",
+                stacklevel=4,
+            )
+            table = self._memo[memo_key] = key.read(stored)
+            return table
         if key.exists():
             # A live source (token set) had its freshness re-checked to get here; a
             # frozen one is simply pinned by the version. Say which, so a stale-looking
@@ -196,7 +195,7 @@ class Annotations(_Namespace):
         elif not _cache.enabled():
             say("downloading from remote (caching is disabled)...")
             table = key.write(ds._fetch_annotations(src, version))
-        elif key.superseding():
+        elif key.latest() is not None:
             # An older file is still on disk: the source has moved on since we last
             # cached it, or connecto has fixed how it reads it. So this is a refresh, not
             # a first fetch. `supersede` then removes the file it replaced.

@@ -18,7 +18,8 @@ are listed under **Changed** rather than left for you to find.
 - `connectivity.edges(via="file")` reads all edges of a release from the file that its
   authors publish. It is downloaded once. For hemibrain, the male CNS (v0.9, v1.0 and
   v1.0.1) and FlyWire (783, through CAVE). Works for some neurons, too.
-- `EdgeFile` and `BackendSpec.edge_files`, to declare such a file for a dataset.
+- `EdgeFile` and `BackendSpec.edge_files`, to declare such a file for a dataset, and
+  `AnnotationSource.position_units`.
 - `Hemibrain(annotations="github")`, the annotations published with FlyWire's: cell classes,
   hemilineages and more sides than neuPrint has.
 
@@ -26,9 +27,12 @@ are listed under **Changed** rather than left for you to find.
 
 - `FlyWire(annotations="public")` never got corrections that were published after the first
   download. The file is now downloaded again when it has changed.
-- If SeaTable cannot be asked whether annotations have changed, the copy in the cache is
-  used, with a warning. It used to be ignored, and the query failed. The same goes for
-  GitHub.
+- **Soma positions in the annotations of FlyWire, MANC and fish2 were wrong.** `soma_x/y/z`
+  were in voxels, although positions are in nanometres unless you ask otherwise. For FlyWire
+  they are now 4, 4 and 40 times larger, for MANC 8 times and for fish2 15 to 16 times.
+  `somas.get()` was right.
+- If a source cannot be asked whether annotations have changed, the copy in the cache is
+  used, with a warning. It used to be ignored, and the query failed.
 - A download that fails is no longer blamed on the dataset's own server.
 - Stopping while something is being cached no longer leaves half a file behind.
 

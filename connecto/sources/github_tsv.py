@@ -12,12 +12,13 @@ import pandas as pd
 import requests
 
 from .. import cache
+from . import UNKNOWN
 
 __all__ = ["fetch_github_tsv", "github_freshness"]
 
 
-def github_freshness(source, version) -> str | None:
-    """The server's fingerprint of the file, or None if it cannot be had.
+def github_freshness(source, version):
+    """The server's fingerprint of the file, or UNKNOWN if it cannot be had.
 
     The files are read from the `main` branch, where corrections go in long after a
     release.
@@ -27,9 +28,9 @@ def github_freshness(source, version) -> str | None:
             source.location.format(version=version), allow_redirects=True, timeout=10
         )
         r.raise_for_status()
-        return r.headers.get("ETag")
+        return r.headers.get("ETag") or UNKNOWN
     except requests.RequestException:
-        return None
+        return UNKNOWN
 
 
 def fetch_github_tsv(source, ds, version) -> pd.DataFrame:

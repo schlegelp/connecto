@@ -406,6 +406,11 @@ class AnnotationSource:
     # for non-seatable kinds; the name maps to a URL in `connecto.sources.seatable`.
     instance: str = "flytable"
 
+    # What units its positions are in: "nm" or "voxel". None means those of the backend.
+    # A table need not agree with the server next to it. FlyWire's annotations give the
+    # soma in voxels, while its synapses are in nanometres on either backend.
+    position_units: str | None = None
+
     # Field priorities that apply only when *this* source is the one being read,
     # overlaid on `DatasetSpec.fields`.
     #

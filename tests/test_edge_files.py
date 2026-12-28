@@ -171,9 +171,37 @@ def test_hemibrain_annotations_from_github(tmp_path, monkeypatch):
     ann = normalize_annotations(
         github_tsv.fetch_github_tsv(src, ds, "v1"), ds, id_column=src.id_column,
         fields=ds._annotation_fields(src), version="v1",
+        position_units=src.position_units,
     )
     assert ann["type"].tolist() == ["A", "B", "C"]
     # Its own column, not the suffix of the instance
     assert ann["side"].astype(object).fillna("").tolist() == ["left", "", "right"]
     assert ann["class"].astype(object).fillna("").tolist() == ["CX", "", ""]
     assert ann.loc[0, ["soma_x", "soma_y", "soma_z"]].tolist() == [80, 160, 240]  # nm
+
+
+@pytest.mark.parametrize("backend", ["neuprint", "cave"])
+@pytest.mark.parametrize("source", ["neuprint", "public", "flytable"])
+def test_flywire_soma_positions_are_in_nanometres(backend, source):
+    """Its annotations are in voxels, unlike everything else on either backend."""
+    ds = co.FlyWire(backend=backend, annotations=source)
+    src = ds._annotation_source
+    raw = pd.DataFrame({
+        src.id_column: [1], "soma_x": [100], "soma_y": [200], "soma_z": [30],
+    })
+    ds._resolve_version_arg = lambda version: "v1"
+    ds.annotations._memo.update({(src.name, "v1"): raw})
+    soma = ds.annotations.get(verbose=False)[["soma_x", "soma_y", "soma_z"]]
+    assert soma.iloc[0].tolist() == [400, 800, 1200]
+
+
+@pytest.mark.parametrize("name", ["hemibrain", "malecns", "manc", "fish2"])
+def test_soma_positions_from_neuprint_are_in_nanometres(name):
+    """`soma_x/y/z` come in voxels. Without `soma` among the fields, they stay that way."""
+    ds = co.get_dataset(name, annotations="neuprint")
+    ds._resolve_version_arg = lambda version: "v1"
+    ds.annotations._memo["neuprint", "v1"] = pd.DataFrame(
+        {"bodyId": [1], "soma_x": [10], "soma_y": [10], "soma_z": [10]}
+    )
+    soma = ds.annotations.get(verbose=False)[["soma_x", "soma_y", "soma_z"]]
+    assert soma.iloc[0].tolist() == [10 * size for size in ds.spec.voxel_size]
