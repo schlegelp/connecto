@@ -34,6 +34,7 @@ from ...exceptions import CapabilityError
 from . import versions as _versions
 from .l2 import L2
 from .proofreading import Proofreading
+from .query import query
 
 logger = logging.getLogger("connecto")
 
@@ -122,6 +123,9 @@ class CAVEDataset(Dataset):
         # `image_source(format_for=...)` returns None for the viewer formats -
         # caveclient only maps the image for "raw"/"cloudvolume".
         return self.client.info.image_source(format_for="raw")
+
+    # Raise it to disown edges cached by an earlier version. 2: complete results.
+    _edge_cache_revision = "2"
 
     _edge_colmap = {"pre": "pre_pt_root_id", "post": "post_pt_root_id", "weight": "n_syn", "roi": "neuropil"}
     _SYNAPSE_COLMAP = {
@@ -234,12 +238,10 @@ class CAVEDataset(Dataset):
             )
         return table, False
 
-    def _query(self, name, *, is_view, **kwargs):
-        mat = self.client.materialize
+    def _query(self, name, *, is_view=False, **kwargs):
         if is_view:
             kwargs.pop("timestamp", None)  # views are materialization-only
-            return mat.query_view(name, **kwargs)
-        return mat.query_table(name, **kwargs)
+        return query(self.client.materialize, name, is_view=is_view, **kwargs)
 
     def _fetch_edges(self, pre, post, version, *, by_roi, min_weight, rois) -> pd.DataFrame:
         b = self._backend
@@ -252,8 +254,9 @@ class CAVEDataset(Dataset):
         # Fast path: a pre-aggregated edge view (FlyWire's valid_connection_v2).
         # Orders of magnitude cheaper than pulling every synapse and grouping.
         if b.edge_view and not by_roi:
-            df = self.client.materialize.query_view(
+            df = self._query(
                 b.edge_view,
+                is_view=True,
                 filter_in_dict=filters,
                 materialization_version=int(version.value) if not version.is_live else None,
             )
@@ -385,7 +388,7 @@ class CAVEDataset(Dataset):
         if ids is not None:
             filters["pt_root_id"] = np.asarray(ids, dtype="int64").tolist()
 
-        df = self.client.materialize.query_table(
+        df = self._query(
             table,
             filter_in_dict=filters or None,
             split_positions=True,

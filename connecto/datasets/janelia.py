@@ -180,7 +180,18 @@ MALECNS = DatasetSpec(
     annotation_sources=(
         _NP,
         # clio is the live curation DB; neuPrint is a snapshot of it.
-        AnnotationSource("clio", "clio", "male-cns", id_column="bodyid", public=False),
+        # "CNS" is clio's name for the production dataset. It also has frozen ones,
+        # named like neuPrint's.
+        AnnotationSource(
+            "clio", "clio", "CNS", id_column="bodyid", public=False,
+            fields={
+                # As `fields` below, in clio's spelling. It has no soma positions.
+                "type": ("type", "flywire_type", "hemibrain_type", "manc_type"),
+                "side": ("soma_side", "root_side"),
+                "nt": ("consensus_nt", "predicted_nt"),
+                "soma": (),
+            },
+        ),
     ),
     fields={
         # maleCNS carries several communities' opinions about type. Priority order

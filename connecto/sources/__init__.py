@@ -17,7 +17,24 @@ import pandas as pd
 
 from ..core.spec import MULTI_SEP, AnnotationSource
 
-__all__ = ["borrow", "fetch", "freshness"]
+__all__ = ["borrow", "cache_revision", "fetch", "freshness", "is_cacheable"]
+
+# Raise one to disown the tables that an earlier version of connecto cached from this
+# kind of source. cave_table: these could be missing rows and hold others twice.
+_CACHE_REVISIONS = {"cave_table": "2"}
+
+
+def cache_revision(source: AnnotationSource) -> str:
+    return _CACHE_REVISIONS.get(source.kind, "")
+
+
+def is_cacheable(source: AnnotationSource) -> bool:
+    """Whether a table may be kept on disk.
+
+    Not clio's: it is edited all the time and does not say when it last was, so
+    there would be no telling when a stored copy is out of date.
+    """
+    return source.kind != "clio"
 
 
 def borrow(ds, kind: str):

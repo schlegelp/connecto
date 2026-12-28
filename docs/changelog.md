@@ -43,6 +43,26 @@ are listed under **Changed** rather than left for you to find.
   into a garbage voxel index.
 - `neuron_to_segments` looks up all neurons' nodes in one go rather than one neuron
   at a time. Same rows, same order.
+- Clio annotations are downloaded once per handle and no longer cached on disk. Clio is
+  edited all the time and does not say when it last was, so a stored copy could be out
+  of date without any sign of it.
+
+### Fixed
+
+- **CAVE results were cut off at 500,000 rows.** The server returns no more than that per
+  request and only says so in a header, which connecto ignored. Synapses, edges, somas
+  and annotations are now requested in smaller parts whenever that happens. As an
+  example, the inputs of 420 MICrONS neurons came back as 500,000 synapses instead of
+  730,982. If the rest cannot be had, `IncompleteResultError` is raised.
+- **BANC's CAVE annotations could miss rows and hold others twice**
+  (`annotations="cave"`). They were read page by page, but the server does not keep the
+  order of rows between pages, and its count of rows is too low. A test in December 2026
+  missed 188,598 of 1,994,371 rows. They are now read by ranges of row IDs.
+- Copies of CAVE annotations and edges that were cached by earlier versions are not used
+  any more, since they may be incomplete.
+- **Clio annotations for the male CNS came back empty**, or not at all. The name of the
+  dataset was passed as a filter on neurons, and it was not a name that Clio knows. `type`,
+  `side` and `nt` are now filled from Clio's columns, too.
 
 ## [0.3.0] - 2026-09-29
 

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from ..exceptions import MissingDependencyError
+from ..exceptions import IncompleteResultError, MissingDependencyError
 
 __all__ = ["fetch_clio"]
 
@@ -21,12 +21,18 @@ def fetch_clio(source, ds, version) -> pd.DataFrame:
             "clio-py", "clio", f"Fetching clio annotations for {ds.label}"
         ) from e
 
-    dataset = source.location or str(ds.version).split(":")[0]
-    ann = clio.fetch_annotations(dataset=dataset)
-    df = pd.DataFrame(ann) if not isinstance(ann, pd.DataFrame) else ann
+    from ..auth import get_token
+
+    # The dataset belongs to the client. As an argument of `fetch_annotations` it
+    # would be one more *filter*, which matches no neuron and raises nothing.
+    client = clio.Client(dataset=source.location, token=get_token("clio").token)
 
     # clio speaks snake_case where neuPrint speaks camelCase. connecto does not
-    # guess between them (cocoa's `_find_column` did): the dataset's `fields`
-    # priority lists name the exact columns, so the two sources just declare
-    # different ones.
+    # guess between them (cocoa's `_find_column` did): the source's own `fields`
+    # name the exact columns.
+    df = clio.fetch_annotations(client=client)
+    if df.empty:
+        raise IncompleteResultError(
+            f"clio returned no annotations for its dataset {source.location!r}."
+        )
     return df.reset_index(drop=True)

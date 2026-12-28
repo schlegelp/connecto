@@ -13,15 +13,11 @@ neuPrint and its annotations from CAVE, and neither knows about the other.
 
 from __future__ import annotations
 
-import logging
-
 import pandas as pd
 
-logger = logging.getLogger("connecto")
+from ..backends.cave.query import query, query_whole_table
 
 __all__ = ["fetch_cave_table", "cave_context"]
-
-CHUNK_SIZE = 100_000
 
 
 def cave_context(ds):
@@ -40,24 +36,6 @@ def cave_context(ds):
 
 def fetch_cave_table(source, ds, version) -> pd.DataFrame:
     client, kwargs = cave_context(ds)
-
-    if not source.chunked:
-        return client.materialize.query_table(source.location, **kwargs)
-
     # Some tables (BANC's codex_annotations) reliably fail to come back in one go.
-    n = client.materialize.get_annotation_count(
-        source.location,
-        version=kwargs.get("materialization_version"),
-    )
-    logger.info("Fetching %s (%s rows) in chunks of %s...", source.location, n, CHUNK_SIZE)
-
-    frames = []
-    for offset in range(0, n, CHUNK_SIZE):
-        chunk = client.materialize.query_table(
-            source.location, offset=offset, limit=CHUNK_SIZE, **kwargs
-        )
-        frames.append(chunk)
-        if len(chunk) < CHUNK_SIZE:
-            break
-
-    return pd.concat(frames, ignore_index=True)
+    fetch = query_whole_table if source.chunked else query
+    return fetch(client.materialize, source.location, **kwargs)

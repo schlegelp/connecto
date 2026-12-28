@@ -76,6 +76,7 @@ from .exceptions import (  # noqa: E402
     ConnectoAuthError,
     ConnectoError,
     ConnectoServerError,
+    IncompleteResultError,
     MissingDependencyError,
     NoSuchDatasetError,
     NoSuchVersionError,
@@ -97,7 +98,7 @@ __all__ = [
     "server_status", "wait_until_available",
     # errors
     "AmbiguousVersionError", "CapabilityError", "ConnectoAuthError", "ConnectoError",
-    "ConnectoServerError", "MissingDependencyError", "NoSuchDatasetError",
-    "NoSuchVersionError",
+    "ConnectoServerError", "IncompleteResultError", "MissingDependencyError",
+    "NoSuchDatasetError", "NoSuchVersionError",
     "__version__",
 ]
