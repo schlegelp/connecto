@@ -12,8 +12,9 @@ authors = [{ name = "Philipp Schlegel" }]
 keywords = ["connectomics", "neuroscience", "CAVE", "neuPrint", "FlyWire"]
 dependencies = [
     # 8.0 switched to pandas-native query execution; earlier versions stream CSV
-    # and mangle types, which silently corrupts int64 root IDs.
-    "caveclient>=8.0",
+    # and mangle types, which silently corrupts int64 root IDs. 8.3.1 stopped
+    # `get_l2data_table` from filling in arbitrary numbers for missing values.
+    "caveclient>=8.3.1",
     "neuprint-python>=0.5.1",
     "navis>=1.7.0",
     "numpy>=1.24",

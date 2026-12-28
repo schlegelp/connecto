@@ -38,6 +38,9 @@ are listed under **Changed** rather than left for you to find.
 
 ### Changed
 
+- Needs `caveclient` 8.3.1 or newer. Before that, `client.l2cache.get_l2data_table`
+  returned arbitrary numbers where the L2 cache has no value. connecto worked around it,
+  but your own calls through `ds.client` did not.
 - `locs_to_segments` and `locs_to_supervoxels` return 0 for a point with a NaN or
   infinite coordinate, on every route. Reading the volume used to turn such a point
   into a garbage voxel index.

@@ -457,7 +457,7 @@ def normalize_annotations(
     # has no root at this materialization - a live FlyTable row with no `root_783`,
     # say. Neither is a queryable neuron, and a surviving null is worse than useless:
     # it coerces the whole `id` column to float64, the very root-ID-as-float bug the
-    # `caveclient>=8.0` pin exists to avoid. So drop both and keep `id` an honest int.
+    # `caveclient` 8 requirement exists to avoid. So drop both and keep `id` an honest int.
     invalid = 0
     if "id" in df.columns:
         ids = pd.to_numeric(df["id"], errors="coerce")

@@ -107,7 +107,7 @@ export CONNECTO_NO_CACHE=1     # disable entirely
 
 Frames are stored as Feather, which preserves dtypes — a cache that round-tripped
 through CSV would give you back `float64` root IDs, and you would be back to the very
-bug the `caveclient>=8.0` pin exists to avoid. The few frames Arrow cannot hold — a
+bug that needing `caveclient` 8 or newer exists to avoid. The few frames Arrow cannot hold — a
 SeaTable table with an object column that mixes `int` and `str`, say — fall back to
 pickle rather than silently not caching at all; either way a cache hit is exactly what
 a miss would have returned.
