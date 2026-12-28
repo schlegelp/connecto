@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import sys
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -25,8 +25,8 @@ CAP = 100
 class Materialize:
     """Like the real one: at most CAP rows, in any order, and a header if cut short."""
 
-    def __init__(self, table, *, has_ids=True, moved=()):
-        self.table, self.has_ids = table, has_ids
+    def __init__(self, table, *, has_ids=True, moved=(), own_cap=CAP):
+        self.table, self.has_ids, self.own_cap = table, has_ids, own_cap
         self.moved = moved  # rows that are another neuron's by now, in a live query
         self.session = requests.Session()
         self.rng = np.random.default_rng(0)
@@ -53,7 +53,7 @@ class Materialize:
             df = df[df[col] < value]
         df = df.sample(frac=1, random_state=self.rng)
 
-        cap = min(CAP, limit or CAP)
+        cap = min(self.own_cap, limit or self.own_cap)
         headers = {}
         if len(df) >= cap:
             headers["Warning"] = f'201 - "Limited query to {cap} rows'
@@ -177,6 +177,14 @@ def test_what_cannot_be_split_raises():
         q.query(mat, "edges", is_view=True, filter_in_dict={"pre": table["pre"].iloc[:1]})
 
 
+def test_what_cannot_be_split_may_still_fit_the_services_own_limit(monkeypatch):
+    monkeypatch.setattr(q._ask, "__kwdefaults__", {"limit": 50})
+    table = synapses(n=80, neurons=1)
+    mat = Materialize(table, has_ids=False)
+    got = q.query(mat, "edges", is_view=True, filter_in_dict={"pre": table["pre"].iloc[:1]})
+    assert_same_rows(got, table)
+
+
 def test_parts_that_would_be_cut_short_are_not_asked_for():
     """Once some parts are in, it is clear how many rows to expect of the others."""
     table = synapses(n=4_000, neurons=64)
@@ -230,11 +238,18 @@ def clio(monkeypatch):
         "soma_side": ["L", None], "root_side": [None, "R"], "consensus_nt": ["gaba", None],
     })}
 
+    client = ModuleType("clio.client")
+    client.DEFAULT_CLIO_CLIENT, client.CLIO_CLIENTS = None, {}
+
     class Client:
         def __init__(self, dataset=None, token=None):
             if dataset not in tables:
                 raise RuntimeError(f"Dataset {dataset!r} does not exist")
             self.dataset = dataset
+            if client.DEFAULT_CLIO_CLIENT is None:
+                client.DEFAULT_CLIO_CLIENT = client.CLIO_CLIENTS["thread"] = self
+
+    client.Client = Client
 
     def fetch_annotations(bodyid=None, *, client=None, **filters):
         df = tables[client.dataset]
@@ -242,7 +257,10 @@ def clio(monkeypatch):
             df = df[df[col] == value] if col in df else df.iloc[:0]
         return df
 
-    module = SimpleNamespace(Client=Client, fetch_annotations=fetch_annotations, tables=tables)
+    module = ModuleType("clio")
+    module.client, module.tables = client, tables
+    module.fetch_annotations = fetch_annotations
+    monkeypatch.setitem(sys.modules, "clio.client", client)
     monkeypatch.setitem(sys.modules, "clio", module)
     return module
 
@@ -263,6 +281,16 @@ def test_clio_annotations(clio):
     assert ann["nt"].iloc[0] == "gaba"
 
 
+def test_the_users_default_clio_client_is_left_alone(clio):
+    src = co.get_spec("malecns").annotation_source("clio")
+    fetch_clio(src, SimpleNamespace(label="x"), None)
+    assert clio.client.DEFAULT_CLIO_CLIENT is None and not clio.client.CLIO_CLIENTS
+
+    theirs = clio.client.Client("CNS")
+    fetch_clio(src, SimpleNamespace(label="x"), None)
+    assert clio.client.DEFAULT_CLIO_CLIENT is theirs
+
+
 def test_clio_without_annotations_raises(clio):
     clio.tables["CNS"] = clio.tables["CNS"].iloc[:0]
     src = co.get_spec("malecns").annotation_source("clio")
@@ -274,7 +302,7 @@ def test_a_rejected_clio_token_is_not_blamed_on_neuprint(clio):
     def refuse(**kwargs):
         raise requests.HTTPError(response=SimpleNamespace(status_code=401, url="x"))
 
-    clio.Client = refuse
+    clio.client.Client = refuse
     ds = co.MaleCNS(annotations="clio")
     # The outer one is what `annotations.get` puts around every call
     with pytest.raises(co.ConnectoAuthError) as e, upstream_errors("neuprint"):

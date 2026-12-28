@@ -301,7 +301,8 @@ The complete central nervous system — brain *and* ventral nerve cord — of a 
 *Drosophila*: 166,691 neurons in 11,691 cell types, annotated with *fruitless*/*doublesex*
 expression. The counterpart that makes synapse-resolution male-vs-female comparison
 possible. neuPrint, plus optional [Clio](https://clio.janelia.org) annotations
-(`pip install "connecto[clio]"`; Clio itself needs a login).
+(`pip install "connecto[clio]"`; Clio itself needs a login). Clio is always read as it
+is now, whatever version the rest comes from.
 
 > **Cite** Berg et al. (2025) *Sexual dimorphism in the complete connectome of the
 > Drosophila male central nervous system*, bioRxiv,

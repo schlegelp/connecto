@@ -143,6 +143,7 @@ def _split(ids) -> list:
 def _by_row_id(mat, name, is_view, row_id, **kwargs) -> pd.DataFrame:
     """All rows, fetched as ranges of the ``row_id`` column."""
     logger.info("%s: too many rows, asking by row ID", name)
+    without_row_ids = dict(kwargs)
     # For a live query, caveclient filters the frame again, which takes the column.
     columns = kwargs.get("select_columns")
     if add := bool(columns) and row_id not in columns:
@@ -153,6 +154,10 @@ def _by_row_id(mat, name, is_view, row_id, **kwargs) -> pd.DataFrame:
         status = getattr(getattr(e, "response", None), "status_code", None)
         if status in (401, 403, *UNAVAILABLE_CODES):
             raise  # nothing to do with row IDs, and explained elsewhere
+        # No such column, then. The service's own limit is higher and may be enough.
+        df, cut_at = _ask(mat, name, is_view, limit=None, **without_row_ids)
+        if not cut_at:
+            return df
         raise IncompleteResultError(
             f"CAVE limits how many rows it returns, and a query of {name!r} for "
             f"{kwargs['filter_in_dict'] or 'all rows'} is over that limit. It could "

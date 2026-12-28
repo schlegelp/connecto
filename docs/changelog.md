@@ -68,6 +68,8 @@ are listed under **Changed** rather than left for you to find.
   dataset was passed as a filter on neurons, and it was not a name that Clio knows. `type`,
   `side` and `nt` are now filled from Clio's columns, too. A rejected Clio token
   is no longer reported as a problem with the neuPrint token.
+- connecto's own connection to Clio no longer becomes the default for your calls of
+  `clio`, which could then go to the wrong dataset.
 
 ## [0.3.0] - 2026-09-29
 
