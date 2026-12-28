@@ -13,8 +13,16 @@ are listed under **Changed** rather than left for you to find.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-28
+
+**If you use CAVE datasets, please update.** Queries with many results came back
+incomplete without an error, see *Fixed*. Large results from earlier versions are worth
+fetching again.
+
 ### Added
 
+- `IncompleteResultError`, raised when a server returns only part of the rows and there is
+  no way to get the rest.
 - Fast supervoxel lookup for FlyWire and Aedes. `segmentation.locs_to_supervoxels` now
   asks a lookup service — spine's transform service for FlyWire, the MRC-LMB's for
   Aedes, the same ones fafbseg uses — which answers a whole batch of points in one
@@ -51,7 +59,8 @@ are listed under **Changed** rather than left for you to find.
   at a time. Same rows, same order.
 - Clio annotations, and annotations and edges from CAVE with `version="live"`, are no
   longer cached on disk. They can change without any sign of it, so a stored copy could be
-  out of date. Annotations are downloaded once per handle.
+  out of date. Annotations are downloaded once per handle, and `edges(cache=True)` raises
+  `CapabilityError` on a live version.
 - `AnnotationSource` has no option `chunked` any more. Every table is now read in parts
   if it has to be.
 
@@ -318,6 +327,7 @@ Initial release: one interface over CAVE and neuPrint.
 - `ds.cite()`, because connecto knows exactly which dataset produced the numbers in your
   figure.
 
+[0.4.0]: https://github.com/schlegelp/connecto/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/schlegelp/connecto/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/schlegelp/connecto/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/schlegelp/connecto/compare/v0.1.0...v0.1.1
