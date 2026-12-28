@@ -56,6 +56,8 @@ positions in some annotations were wrong. See *Changed* and *Fixed*.
   the neuropils, and compare `min_weight` with that number.
 - **`connectivity.synapses()` through neuPrint returned some synapses twice**: those between
   two of the neurons you asked for. `transmitters()` was right.
+- `connectivity.synapses(rois=...)` through neuPrint failed for regions that are not
+  "primary", such as `SNP(R)` in hemibrain or the columns of the optic lobe.
 - `rois=` takes one name or any collection of names, and through CAVE there is a warning if
   no synapse is in any of them.
 - `BANC(backend="cave")` claimed to know the neuropils of synapses. It does not, and now says

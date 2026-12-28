@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -167,23 +168,20 @@ def with_neuropils(request, monkeypatch):
         monkeypatch.setattr(type(fw), "_mat_kwargs", lambda self, version: {})
         monkeypatch.setattr(type(fw), "_query", lambda self, name, **k: table)
     else:
-        import networkx as nx
         import neuprint
 
         def fetch(*, rois, min_weight, **kwargs):
             info = [{r: {"post": n[r]} for r in n} for n in NEUROPILS.values()]
-            for i in info:  # LH_R is a part of it
-                i["Brain"] = {"post": sum(x["post"] for x in i.values())}
             df = pd.DataFrame({
                 "bodyId_pre": 1, "bodyId_post": list(NEUROPILS),
-                "weight": [i["Brain"]["post"] for i in info], "conn_roiInfo": info,
+                "weight": [sum(n.values()) for n in NEUROPILS.values()], "conn_roiInfo": info,
             })
             return df[[bool(i.keys() & set(rois)) for i in info]]
 
         monkeypatch.setattr(neuprint, "fetch_simple_connections", fetch)
-        monkeypatch.setattr(type(fw), "client", None)
+        client = SimpleNamespace(primary_rois=["LH_R", "AL_R", "PB"])
+        monkeypatch.setattr(type(fw), "client", client)
         monkeypatch.setattr(type(fw), "_criteria", lambda self, ids=None: ids)
-        monkeypatch.setattr(type(fw), "_fetch_roi_hierarchy", lambda self: nx.DiGraph([("Brain", "LH_R")]))
     return fw
 
 
@@ -205,9 +203,12 @@ def test_only_synapses_in_the_neuropils_are_counted(with_neuropils):
 
 
 @pytest.mark.parametrize("with_neuropils", ["neuprint"], indirect=True)
-def test_a_neuropil_within_another_is_not_counted_twice(with_neuropils):
-    edges = with_neuropils.connectivity.edges(1, upstream=False, rois=["Brain", "LH_R"])
-    assert _weights(edges) == {2: 52, 3: 7, 4: 2}
+def test_overlapping_neuropils_are_not_added_up(with_neuropils, monkeypatch):
+    """The two weights could include the same synapses, so it has to look at those."""
+    table = pd.DataFrame({"bodyId_pre": 1, "bodyId_post": [2, 2, 3]})
+    monkeypatch.setattr(type(with_neuropils), "_fetch_synapses", lambda self, *a, **k: table)
+    edges = with_neuropils.connectivity.edges(1, upstream=False, rois=["column", "layer"])
+    assert _weights(edges) == {2: 2, 3: 1}
 
 
 @pytest.mark.parametrize("with_neuropils", ["cave"], indirect=True)
@@ -248,3 +249,30 @@ def test_edges_in_some_neuropils(synapses, monkeypatch):
         [1], None, co.Version(783, "cave"), by_roi=False, min_weight=1, rois=["LH_R"]
     )
     assert edges[["post_pt_root_id", "n_syn"]].to_numpy().tolist() == [[2, 1]]
+
+
+@pytest.mark.parametrize("rois", ["LH_R", ["column", "layer"], None])
+def test_neurons_that_are_not_in_the_neuropils(rois, monkeypatch):
+    """neuprint raises, but there simply are no synapses. Unknown neurons are an error."""
+    import neuprint
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("No neurons match your source criteria")
+
+    fw = _offline(co.FlyWire())
+    client = SimpleNamespace(primary_rois=["LH_R"], all_rois=["LH_R"], meta={})
+    monkeypatch.setattr(type(fw), "client", client)
+    monkeypatch.setattr(type(fw), "_criteria", lambda self, ids=None: ids)
+    monkeypatch.setattr(neuprint, "SynapseCriteria", lambda **kwargs: None)
+    monkeypatch.setattr(neuprint, "fetch_adjacencies", fail)
+    monkeypatch.setattr(neuprint, "fetch_synapse_connections", fail)
+    ask = fw.connectivity
+    for f in (
+        lambda: ask.synapses(1, rois=rois),
+        lambda: ask.edges(1, rois=rois, by_roi=rois != ["column", "layer"]),
+    ):
+        if rois:
+            assert f().empty
+        else:
+            with pytest.raises(RuntimeError, match="No neurons"):
+                f()

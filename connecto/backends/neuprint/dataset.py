@@ -194,7 +194,6 @@ class NeuPrintDataset(Dataset):
     # -------------------------------------------------------------- connectivity
 
     def _fetch_edges(self, pre, post, version, *, by_roi, min_weight, rois) -> pd.DataFrame:
-        import networkx as nx
         from neuprint import fetch_adjacencies, fetch_simple_connections
 
         # An explicit Segment-matching criteria on the *unconstrained* side, rather
@@ -204,11 +203,20 @@ class NeuPrintDataset(Dataset):
         tgt = self._criteria(post)
 
         if by_roi:
-            _, conn = fetch_adjacencies(
+            conn = _or_empty(
+                rois, self._edge_colmap.values(), lambda **kw: fetch_adjacencies(**kw)[1],
                 sources=src, targets=tgt, rois=rois,
                 min_total_weight=min_weight, client=self.client,
             )
             return conn.reset_index(drop=True)
+
+        if rois is not None and len(rois) > 1 and not set(rois) <= set(self.client.primary_rois):
+            # They may overlap, like the columns and layers of the optic lobe. Adding up
+            # their weights would count some synapses twice.
+            syn = self._fetch_synapses(pre, post, version, rois=rois)
+            conn = syn.groupby(["bodyId_pre", "bodyId_post"], as_index=False).size()
+            conn = conn.rename(columns={"size": "weight"})
+            return conn[conn["weight"] >= min_weight].reset_index(drop=True)
 
         conn = fetch_simple_connections(
             upstream_criteria=src,
@@ -220,12 +228,6 @@ class NeuPrintDataset(Dataset):
         )
         if rois is not None:
             # neuprint gives all synapses of connections that have some in there
-            if len(rois) > 1:  # count those in a part of another one only once
-                g = self._fetch_roi_hierarchy()
-                rois = [
-                    r for r in rois
-                    if r not in g or not nx.ancestors(g, r).intersection(rois)
-                ]
             conn["weight"] = [
                 sum(info.get(r, {}).get("post", 0) for r in rois)
                 for info in conn["conn_roiInfo"]
@@ -262,11 +264,17 @@ class NeuPrintDataset(Dataset):
             src = self._criteria(pre)
             tgt = self._criteria(post)
 
-            sc = SC(rois=rois, client=self.client) if rois is not None else None
-            syn = fetch_synapse_connections(
+            primary = set(self.client.primary_rois)
+            only_primary = rois is None or primary.issuperset(rois)
+            sc = SC(rois=rois, primary_only=only_primary, client=self.client)
+            syn = _or_empty(
+                rois, self._synapse_colmap.values(), fetch_synapse_connections,
                 source_criteria=src, target_criteria=tgt,
                 synapse_criteria=sc, client=self.client,
             )
+            if not only_primary:  # it now lists all that a synapse is in
+                for col in syn.columns.intersection(["roi_pre", "roi_post"]):
+                    syn[col] = [next((r for r in x if r in primary), None) for x in syn[col]]
 
         if min_score is not None:
             syn = syn[syn["confidence_pre"] >= min_score]
@@ -491,6 +499,16 @@ class NeuPrintDataset(Dataset):
             else:
                 raise ValueError(f"{self.label} has no ROI {roi!r}.")
         return sorted(set(out))
+
+
+def _or_empty(regions, columns, fetch, **kwargs) -> pd.DataFrame:
+    """neuprint raises if none of the neurons are in the ROIs. That is an answer, too."""
+    try:
+        return fetch(**kwargs)
+    except RuntimeError as e:
+        if regions is None or not str(e).startswith("No neurons match"):
+            raise
+        return pd.DataFrame(columns=list(columns))
 
 
 def navis_list(x):
