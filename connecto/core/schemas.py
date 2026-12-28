@@ -89,6 +89,8 @@ def stamp(df: pd.DataFrame, ds, *, query: str, version=None, raw_columns=None):
         "version": str(version) if version is not None else None,
         "version_timestamp": getattr(version, "timestamp", None),
         "query": query,
+        # Which synapses were counted, where a server has several tables of them
+        "synapses": getattr(getattr(ds, "_backend", None), "synapse_table", None),
         "fetched": datetime.now(UTC),
         "raw_columns": list(raw_columns) if raw_columns is not None else None,
     }

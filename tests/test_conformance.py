@@ -428,7 +428,8 @@ def test_live_queries_rejected_on_frozen_releases(ds):
 
 # ------------------------------------------------------- the cross-backend claim
 
-def test_banc_backends_agree():
+@pytest.mark.parametrize("name", ["banc", "flywire"])
+def test_backends_agree(name):
     """The normalisation is real, not aspirational.
 
     BANC is served by CAVE (materialization 888) and by neuPrint (banc:v888) -
@@ -439,8 +440,10 @@ def test_banc_backends_agree():
     This is what caught the autapse divergence: CAVE's synapse table contains
     self-connections and neuPrint's simply does not, so the same neuron had
     different connectivity depending on which backend you asked.
+
+    FlyWire's two disagreed until both used the newer synapses.
     """
-    spec = co.get_spec("banc")
+    spec = co.get_spec(name)
     ids = spec.example_ids
 
     cave = _build(spec, backend="cave").connectivity.edges(ids)

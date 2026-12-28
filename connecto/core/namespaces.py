@@ -283,14 +283,15 @@ class Connectivity(_Namespace):
         hemibrain has never heard of. ``extra=True`` keeps whatever else the
         backend happened to return.
 
-        On FlyWire's CAVE door that "whatever else" is worth knowing about: its
+        For FlyWire's older synapses that "whatever else" is worth knowing about: their
         pre-aggregated edge view carries the six transmitter probabilities
         *averaged over the connection*, plus their standard deviations, so
 
+            fw = cn.FlyWire(synapses="buhmann")
             fw.connectivity.edges(x, extra=True)[["pre", "post", "ach", "ach_std"]]
 
         gives you a per-connection transmitter profile without touching a single
-        synapse. Only on that door, and only when ``by_roi=False`` - the by-ROI path
+        synapse. Only for those, and only when ``by_roi=False`` - the by-ROI path
         aggregates synapses itself and has nothing extra to hand over. For the
         per-synapse detail, or for any other dataset, use ``synapses(transmitters=
         True)`` and ``transmitters()``, which are the same numbers unaveraged.

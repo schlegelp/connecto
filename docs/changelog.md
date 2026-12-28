@@ -13,11 +13,16 @@ are listed under **Changed** rather than left for you to find.
 
 ## [Unreleased]
 
+**FlyWire's CAVE backend now counts the newer synapses, so its edges change**, and soma
+positions in some annotations were wrong. See *Changed* and *Fixed*.
+
 ### Added
 
 - `connectivity.edges(via="file")` reads all edges of a release from the file that its
   authors publish. It is downloaded once. For hemibrain, the male CNS (v0.9, v1.0 and
-  v1.0.1) and FlyWire (783, through CAVE). Works for some neurons, too.
+  v1.0.1) and FlyWire (783). Works for some neurons, too.
+- `FlyWire(synapses="buhmann")`, for the older synapses.
+- `edges.attrs["connecto"]["synapses"]` names the table in CAVE that was read.
 - `EdgeFile` and `BackendSpec.edge_files`, to declare such a file for a dataset, and
   `AnnotationSource.position_units`.
 - `Hemibrain(annotations="github")`, the annotations published with FlyWire's: cell classes,
@@ -25,6 +30,15 @@ are listed under **Changed** rather than left for you to find.
 
 ### Changed
 
+- **FlyWire uses the same synapses on both backends**: the newer ones ("Princeton", 2025),
+  which neuPrint and Codex have. Through CAVE, connecto used to count the older ones
+  ("Buhmann", 2019). For 100 neurons, that was 146,994 synapses instead of 203,869. The
+  same goes for `FlyWire("production")`. Use `synapses="buhmann"` to get the older ones,
+  for example to reproduce results. Version 630 only has those.
+- The newer synapses have neither scores nor transmitters, so `min_score=`,
+  `transmitters=True` and `connectivity.transmitters()` need `synapses="buhmann"`, too.
+  neuPrint gives all of FlyWire's synapses a score of 0, so filtering by it returned none
+  of them. It now raises.
 - `cache.download(url, to)` takes the path to write to, and no longer keeps files in a
   folder shared by all datasets. `cache.clear("flywire")` could not remove those.
 

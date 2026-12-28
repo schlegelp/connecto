@@ -479,7 +479,9 @@ def test_the_documented_neuron_level_nt_column_matches_the_specs(path):
         if not fields.get("nt"):
             expected = "·"
         else:
-            expected = "✅" if spec.backends_with(Cap.NT_PER_SYNAPSE) else "◐"
+            # FlyWire's come from the classifier, too, but from its older synapses
+            dense = spec.backends_with(Cap.NT_PER_SYNAPSE) or Cap.NT_PER_SYNAPSE in spec.hints
+            expected = "✅" if dense else "◐"
         assert row["NT/neuron"] == expected, (
             f"{path}: {name}/{backend} shows NT/neuron={row['NT/neuron']!r}, "
             f"expected {expected!r}"

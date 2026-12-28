@@ -46,7 +46,7 @@ pd.testing.assert_frame_equal(cave, neuprint)   # passes
 so. It does not quietly hand you an unfiltered result.
 
 ```python
-fw.connectivity.synapses(x, min_score=100)    # fine — FlyWire has cleft scores
+hb.connectivity.synapses(x, min_score=0.9)    # fine — hemibrain has scores
 mic.connectivity.synapses(x, min_score=100)   # CapabilityError, not a shrug
 ```
 
@@ -63,13 +63,13 @@ chunkedgraph; you cannot reach it through neuPrint — so the neuPrint handle do
 claim it, and the refusal names the door that can:
 
 ```python
-co.FlyWire().connectivity.synapses(x, transmitters=True)
+co.FlyWire().segmentation.update_ids(x)
 ```
 
 ```
-CapabilityError: FlyWire (FAFB) public release (neuprint) does not support
-`transmitters` (no nt_per_synapse). Drop the argument, or use a dataset that has it.
-The cave backend does: co.get_dataset("flywire", backend="cave").
+CapabilityError: FlyWire (FAFB) public release (neuprint) has no `update_ids` - it does
+not support chunkedgraph. ... The cave backend does: cn.get_dataset("flywire",
+backend="cave").
 ```
 
 And where a word means two things, there are two capabilities. Both FlyWire and
@@ -116,9 +116,9 @@ it returns IDs and mutates nothing.
 
 | dataset | backend | annot | conn | syn | scores | NT/syn | NT/neuron | roi-conn | rois | skel | mesh | seg | cgraph | vox | proof | soma | live |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| `flywire` | **neuprint** | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | · | ✅ | · |
-|  | cave | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · |
-| `flywire-production` | **cave** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `flywire` | **neuprint** | ✅ | ✅ | ✅ | · | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | · | ✅ | · |
+|  | cave | ✅ | ✅ | ✅ | · | · | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · |
+| `flywire-production` | **cave** | ✅ | ✅ | ✅ | · | · | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `banc` | **cave** | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | · |
 |  | neuprint | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | · | · | · | · | · | · | ✅ | · |
 | `fanc` | **cave** | ✅ | ✅ | ✅ | ✅ | · | · | · | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |

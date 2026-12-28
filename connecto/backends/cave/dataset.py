@@ -124,7 +124,10 @@ class CAVEDataset(Dataset):
         # caveclient only maps the image for "raw"/"cloudvolume".
         return self.client.info.image_source(format_for="raw")
 
-    _edge_cache_revision = CACHE_REVISION
+    @property
+    def _edge_cache_revision(self) -> str:
+        # FlyWire has two sets of synapses, and may change which one it uses
+        return f"{CACHE_REVISION}:{self._backend.synapse_table}"
 
     _edge_colmap = {"pre": "pre_pt_root_id", "post": "post_pt_root_id", "weight": "n_syn", "roi": "neuropil"}
     _SYNAPSE_COLMAP = {
@@ -219,16 +222,20 @@ class CAVEDataset(Dataset):
 
     # -------------------------------------------------------------- connectivity
 
-    @property
-    def _synapse_source(self) -> tuple[str, bool]:
+    def _synapse_source(self, version) -> tuple[str, bool]:
         """(name, is_view) of the table/view holding synapses."""
-        b = self._backend
-        if b.synapse_table:
-            # Curated views (FlyWire's valid_synapses_nt_np_v6) are already
-            # score-filtered and neuropil-annotated; prefer them.
-            if b.synapse_table in _list_views(self.client):
-                return b.synapse_table, True
-            return b.synapse_table, False
+        name = self._backend.synapse_table
+        if name:
+            # Curated views come with neuropils, and some are the only way to a table
+            if name in _list_views(self.client, version):
+                return name, True
+            tables = _list_tables(self.client, version)
+            if tables and name not in tables:
+                raise CapabilityError(
+                    f"{self.label}: there is no {name!r} at version {version}. "
+                    f"{self.spec.hints.get(Cap.SYNAPSES, '')}".rstrip()
+                )
+            return name, False
         table = self.client.materialize.synapse_table
         if not table:
             raise CapabilityError(
@@ -279,7 +286,7 @@ class CAVEDataset(Dataset):
     def _fetch_synapses(
         self, pre, post, version, *, min_score=None, transmitters=False, rois=None, columns=None
     ) -> pd.DataFrame:
-        name, is_view = self._synapse_source
+        name, is_view = self._synapse_source(version)
 
         filters = {}
         if pre is not None:
@@ -331,7 +338,7 @@ class CAVEDataset(Dataset):
 
         nt = self._query(
             b.nt_table,
-            is_view=b.nt_table in _list_views(self.client),
+            is_view=b.nt_table in _list_views(self.client, version),
             row_id=_NT_TABLE_COLMAP["id"],
             filter_in_dict=filters or None,
             select_columns=list(_NT_TABLE_COLMAP.values()),
@@ -409,16 +416,24 @@ class CAVEDataset(Dataset):
 
 
 @functools.cache
-def _list_views(client) -> set:
-    """Which materialized views this datastack has. Cached per client.
+def _names(client, kind: str, version) -> frozenset:
+    """Which materialized views or tables a version has. Cached per client.
 
     An uncached HTTP GET, and it is asked on every synapse query - once by
     `_synapse_source` and, on a dataset with an `nt_table`, again per transmitter
-    join. That is four round trips for one `transmitters()` call, for a list that
-    changes when somebody creates a view. Clients are already process-cached in
-    `_CLIENTS`, so keying on the client caches for exactly as long as they live.
+    join. Clients are already process-cached in `_CLIENTS`, so keying on the client
+    caches for exactly as long as they live. Empty if the server does not say.
     """
     try:
-        return set(client.materialize.get_views())
+        ask = getattr(client.materialize, f"get_{kind}")
+        return frozenset(ask() if version is None else ask(version=version))
     except Exception:
-        return set()
+        return frozenset()
+
+
+def _list_views(client, version) -> frozenset:
+    return _names(client, "views", None if version.is_live else int(version.value))
+
+
+def _list_tables(client, version) -> frozenset:
+    return _names(client, "tables", None if version.is_live else int(version.value))

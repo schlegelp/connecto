@@ -12,8 +12,8 @@ hb = cn.Hemibrain()    # neuPrint - hemibrain
 ```
 
 FlyWire is served by *both* backends, and neuPrint is the default — it is the same
-release, and it answers faster. Pass `backend="cave"` for the chunkedgraph, proofreading
-and per-synapse transmitters, which the neuPrint mirror does not have. connecto will tell
+release, and it answers faster. Pass `backend="cave"` for the chunkedgraph and
+proofreading, which the neuPrint mirror does not have. connecto will tell
 you when you need it.
 
 A dataset is an immutable **handle**. It holds no neurons, no selection, no cached
@@ -72,14 +72,14 @@ edges.head()
 ```
 
 Three columns — `pre`, `post`, `weight` — as `int64, int64, int32`. Always. This is
-a **closed schema**: FlyWire's underlying edge view carries seventeen extra columns
-of neurotransmitter probabilities, and connecto drops them so that the frame you get
+a **closed schema**: the server may send more. For FlyWire's older synapses, there are
+seventeen extra columns of neurotransmitter probabilities, and connecto drops them so that the frame you get
 from FlyWire is the frame you get from hemibrain.
 
 It tells you what it dropped, rather than pretending they never existed:
 
 ```python
-edges.attrs["connecto"]["dropped_columns"]
+cn.FlyWire(synapses="buhmann").connectivity.edges("DA1_lPN").attrs["connecto"]["dropped_columns"]
 ```
 
 ```

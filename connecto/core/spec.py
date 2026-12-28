@@ -193,11 +193,11 @@ class EdgeFile:
     """Every edge of a release in one file, as published by its authors.
 
     Belongs to one version seen through one backend, because it must give the same
-    weights as asking that backend. FlyWire's file does so for CAVE and not for
-    neuPrint, which counts another set of synapses. Compare them before adding one.
+    weights as asking that backend. FlyWire, for one, has two sets of synapses and a
+    file for each. Compare them before adding one.
     """
 
-    url: str  # a Feather file, or a CSV file in a .tar.gz
+    url: str  # a Feather file, a .csv.gz, or a CSV file in a .tar.gz
     columns: tuple[str, str, str]  # what it calls `pre`, `post` and `weight`
     size: str  # for a person deciding whether to download it
     # Which neurons it covers, if not everything that the server does: "traced neurons".
@@ -614,6 +614,10 @@ class DatasetSpec:
     viewer_dialect: str = "modern"  # "modern" | "seunglab"
 
     capabilities: frozenset[Cap] = frozenset()
+
+    # Capability -> where to go for it, if that is neither another dataset nor another
+    # backend. Added to the error when somebody asks for it.
+    hints: Mapping[Cap, str] = field(default_factory=dict)
 
     # A couple of IDs known to exist. Exists purely so the conformance suite can
     # run the same assertions against every registered dataset.

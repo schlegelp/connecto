@@ -85,6 +85,19 @@ def test_edges_of_some_neurons(dataset):
     assert edges([3, 4]) == {(1, 3), (4, 2)}
 
 
+def test_gzipped_csv(dataset, monkeypatch):
+    ds, _ = dataset()
+
+    def download(url, path, *, size=""):
+        RAW.to_csv(path, index=False, compression="gzip")
+        return path
+
+    monkeypatch.setattr(edge_files.cache, "download", download)
+    file = replace(ds._backend.edge_files["v1"], url="http://x/edges.csv.gz")
+    ds._backend = replace(ds._backend, edge_files={"v1": file})
+    assert as_dict(ds.connectivity.edges(via="file")) == WANT
+
+
 def test_connections_split_by_neuropil_are_summed(dataset):
     raw = pd.concat([RAW, RAW.assign(n=1)], ignore_index=True)
     ds, _ = dataset(raw=raw, split=True)
@@ -165,9 +178,10 @@ def test_compressed_annotation_files(monkeypatch):
 
 
 def test_without_a_file_it_says_where_there_is_one():
-    # neuPrint's FlyWire counts other synapses than the file does
+    # neuPrint has none of FlyWire's older synapses
+    fw = co.FlyWire(synapses="buhmann", backend="neuprint")
     with pytest.raises(co.CapabilityError, match='backend="cave".*783'):
-        edge_files._find(co.FlyWire(), "flywire-fafb:v783b")
+        edge_files._find(fw, "flywire-fafb:v783b")
     with pytest.raises(co.CapabilityError, match="hemibrain:v1.2.1"):
         edge_files._find(co.Hemibrain(), "hemibrain:v1.1")
     with pytest.raises(co.CapabilityError, match="none that connecto knows of"):

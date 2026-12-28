@@ -84,7 +84,7 @@ def _local(ds, version, file: EdgeFile):
 
     with TemporaryDirectory(dir=entry.path.parent if cache.enabled() else None) as folder:
         path = entry.path if cache.enabled() else Path(folder) / "table"
-        if not (file.member or file.split):
+        if not (file.member or file.split or file.url.endswith(".gz")):
             cache.download(file.url, path, size=file.size)
         else:  # work it out once and keep only the result
             raw = cache.download(file.url, Path(folder) / "raw", size=file.size)
@@ -97,6 +97,8 @@ def _convert(raw: Path, file: EdgeFile) -> pd.DataFrame:
     if file.member:
         with tarfile.open(raw) as tar:
             df = pd.read_csv(tar.extractfile(file.member), usecols=list(file.columns))
+    elif file.url.endswith(".csv.gz"):
+        df = pd.read_csv(raw, compression="gzip", usecols=list(file.columns))
     else:
         df = pd.read_feather(raw, columns=list(file.columns))
     if file.split:

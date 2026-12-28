@@ -64,7 +64,8 @@ def _elsewhere(ds, caps) -> str:
         and all(c in spec.capabilities_for(b.kind) for c in caps)
     ]
     if not others:
-        return ""
+        hints = [spec.hints[c] for c in caps if c in spec.hints]
+        return " " + " ".join(dict.fromkeys(hints)) if hints else ""
     kind = others[0]
     return (
         f" The {kind} backend does: "

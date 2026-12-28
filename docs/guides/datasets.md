@@ -116,7 +116,6 @@ The short version:
 | ROI hierarchy, `by_roi=` edges | ✅ | · |
 | chunkedgraph (`update_ids`, supervoxels) | · | ✅ |
 | proofreading, L2 cache | · | ✅ |
-| FlyWire per-synapse transmitters | · | ✅ |
 | BANC per-synapse transmitters | ✅ | ✅ (different model run) |
 | BANC skeletons, meshes, segmentation | · | ✅ |
 
@@ -130,7 +129,7 @@ Everything a door cannot do **raises**, and the error names the door that can.
 
 The whole brain of an adult female *Drosophila* at synapse resolution, proofread by the
 FlyWire community from the FAFB serial-section TEM volume. The v783 release has 139,255
-neurons and ~50 M synapses. Backends: **neuPrint** (`flywire-fafb:v783b`, the default)
+neurons. Backends: **neuPrint** (`flywire-fafb:v783b`, the default)
 and CAVE (`flywire_fafb_public`, versions `630` and `783`).
 
 > **Cite** Dorkenwald et al. (2024) *Neuronal wiring diagram of an adult brain*, Nature,
@@ -167,12 +166,30 @@ and CAVE (`flywire_fafb_public`, versions `630` and `783`).
   stack has no L2 cache (and CAVE's skeleton service needs one), and the neuPrint mirror
   has no skeleton store at all. It is a plain HTTPS bucket, so both doors read it and
   return the identical skeleton.
-- **Per-synapse neurotransmitters are CAVE-only.** The neuPrint mirror's `Synapse` nodes
-  do not carry them, so `synapses(x, transmitters=True)` raises there and tells you to
-  use `backend="cave"`. It used to return a frame with no `nt` column and no error.
-  (Its `Neuron` nodes *do* carry a `predictedNt` — a per-neuron call, not a per-synapse
-  one. connecto does not answer `transmitters=True` out of it, because that would be a
-  different question wearing the same argument's clothes.)
+- **There are two sets of synapses.** connecto uses the newer ones, on both backends:
+
+    | | `synapses="princeton"`, the default | `synapses="buhmann"` |
+    |---|---|---|
+    | From | 2025, by Zetta AI | 2019, by Buhmann et al. |
+    | Used by | neuPrint, Codex | the publications of 2024 |
+    | Synapses of 100 random neurons | 203,869 | 146,994 |
+    | Score for each (`min_score=`) | · | ✅ |
+    | Transmitters for each (`transmitters=True`) | · | ✅ |
+    | Backends | neuPrint, CAVE | CAVE |
+    | Versions in CAVE | 783 | 630, 783 |
+
+    ```python
+    cn.FlyWire()                       # the newer ones
+    cn.FlyWire(synapses="buhmann")     # the older ones, through CAVE
+    ```
+
+    Do not mix the two: of the connections with five or more synapses in the newer set, a
+    third has fewer in the older one. `edges.attrs["connecto"]["synapses"]` names the table
+    in CAVE that was read.
+
+    In CAVE's public datastack the newer ones only exist as a view,
+    `synapses_v3_neuropil_v6_merge_view`. The tables there and the edge view
+    `valid_connection_v2` hold the older ones.
 - **Neuron-level `nt` depends on the source you read.** The default neuPrint one has
   only `predictedNt`; the published TSV (`annotations="public"`) has the *measured*
   `known_nt` for 87,837 neurons and falls back to the predicted `top_nt` for another

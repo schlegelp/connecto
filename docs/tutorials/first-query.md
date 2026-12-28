@@ -70,8 +70,8 @@ fw.connectivity.edges("DA1_lPN", upstream=False, min_weight=10).shape
 `pre, post, weight` — as `int64, int64, int32`. That is the whole contract, on every
 backend, forever.
 
-This matters more than it looks. FlyWire's underlying edge view (`valid_connection_v2`)
-carries **twenty** columns: the two IDs, the synapse count, and seventeen columns of
+This matters more than it looks. The edge view of FlyWire's older synapses
+(`valid_connection_v2`) carries **twenty** columns: the two IDs, the synapse count, and seventeen columns of
 neurotransmitter probabilities and confidence scores. hemibrain's has three. If
 connecto passed both through untouched, "the same query returns the same frame" would
 be false the moment you switched datasets, and every downstream script would need a
@@ -95,6 +95,7 @@ edges.attrs["connecto"]
  'version': '783',
  'version_timestamp': datetime.datetime(2023, 9, 30, 5, 10, 1, tzinfo=timezone.utc),
  'query': 'edges',
+ 'synapses': 'valid_synapses_nt_np_v6',
  'fetched': datetime.datetime(2026, 7, 13, 13, 14, 13, tzinfo=timezone.utc),
  'raw_columns': ['pre_pt_root_id', 'post_pt_root_id', 'n_syn', 'gaba', 'ach', 'glut',
                  'oct', 'ser', 'da', 'connection_score', 'cleft_score', ...],
