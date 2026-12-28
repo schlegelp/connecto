@@ -13,8 +13,16 @@ are listed under **Changed** rather than left for you to find.
 
 ## [Unreleased]
 
-**FlyWire's CAVE backend now counts the newer synapses, so its edges change**, and soma
-positions in some annotations were wrong. See *Changed* and *Fixed*.
+## [0.5.0] - 2026-12-28
+
+**Some results change with this version:**
+
+- FlyWire through CAVE now counts the newer synapses, so its edges change.
+- Soma positions in the annotations of FlyWire, MANC and fish2 were wrong.
+- `edges(rois=...)` counted synapses outside the neuropils, too, on every dataset.
+- `synapses()` through neuPrint returned those between two of your neurons twice.
+
+See *Changed* and *Fixed*.
 
 ### Added
 
@@ -383,6 +391,7 @@ Initial release: one interface over CAVE and neuPrint.
 - `ds.cite()`, because connecto knows exactly which dataset produced the numbers in your
   figure.
 
+[0.5.0]: https://github.com/schlegelp/connecto/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/schlegelp/connecto/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/schlegelp/connecto/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/schlegelp/connecto/compare/v0.1.1...v0.2.0
