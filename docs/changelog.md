@@ -38,6 +38,9 @@ are listed under **Changed** rather than left for you to find.
 
 ### Changed
 
+- **BANC defaults to CAVE**, for connectivity and for annotations, which needs a CAVE
+  login. neuprint.janelia.org does not list `banc:v888`, so `BANC()` raised
+  `NoSuchVersionError`. `BANC(backend="neuprint")` is still there for when it does.
 - Needs `caveclient` 8.3.1 or newer. Before that, `client.l2cache.get_l2data_table`
   returned arbitrary numbers where the L2 cache has no value. connecto worked around it,
   but your own calls through `ds.client` did not.

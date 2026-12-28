@@ -9,7 +9,7 @@ cn.list_datasets()
 ```
                  name                          label                  species        backends                     annotations  public
 0               aedes         Aedes (mosquito brain)            Aedes aegypti            cave                        flytable   False
-1                banc    BANC (brain and nerve cord)  Drosophila melanogaster  neuprint, cave                  cave, flytable    True
+1                banc    BANC (brain and nerve cord)  Drosophila melanogaster  cave, neuprint        cave, neuprint, flytable    True
 2                fanc              FANC (female VNC)  Drosophila melanogaster            cave                            cave   False
 3               fish2       fish2 (larval zebrafish)              Danio rerio        neuprint                        neuprint   False
 4             flywire  FlyWire (FAFB) public release  Drosophila melanogaster  neuprint, cave                public, flytable    True
@@ -95,11 +95,12 @@ methods section and both would be wrong, so connecto says it does not know.
 ## Backend is not the same as dataset
 
 This trips people up, so it is worth being explicit: **a dataset can be served by more
-than one backend.** BANC and FlyWire both are, and **neuPrint is the default for both**.
+than one backend.** BANC and FlyWire both are. The default is neuPrint for FlyWire and
+CAVE for BANC.
 
 ```python
-cn.BANC()                 # neuPrint banc:v888
-cn.BANC(backend="cave")   # CAVE materialization 888 - the same snapshot
+cn.BANC()                     # CAVE materialization 888
+cn.BANC(backend="neuprint")   # neuPrint banc:v888 - the same snapshot
 ```
 
 These are not two datasets. They are two doors into one. BANC's neuPrint body IDs *are*
@@ -196,7 +197,11 @@ target: root IDs change with every edit.
 
 The first synapse-resolution connectome to hold the brain **and** the ventral nerve cord
 of one animal — a female adult *Drosophila*, imaged by GridTape-TEM. 158,262 neurons at
-v888. Served by **both** neuPrint (`banc:v888`, the default) and CAVE (mat 888).
+v888. Served by **both** CAVE (mat 888, the default) and neuPrint (`banc:v888`).
+
+> **The neuPrint copy is not available yet.** As of December 2026, neuprint.janelia.org
+> does not list `banc:v888`, so `backend="neuprint"` and `annotations="neuprint"` raise
+> `NoSuchVersionError`. What is said about neuPrint below applies once it does.
 
 > **Cite** Bates et al. (2026) *Distributed control circuits across a brain-and-cord
 > connectome*, Nature,
@@ -206,17 +211,18 @@ v888. Served by **both** neuPrint (`banc:v888`, the default) and CAVE (mat 888).
 > [Codex](https://codex.flywire.ai/banc) ·
 > [neuroglancer](https://ng.banc.community/view)
 
-- **Annotations default to the neuPrint mirror**, which needs no CAVE login and is the
-  better source for almost everything: 153,984 neurons with a `type` against codex's
-  118,446, and 154,830 with a transmitter against 115,601. `annotations="cave"` gets the
-  codex table, `"flytable"` the SeaTable one.
+- **Annotations default to the codex table** in CAVE (`annotations="cave"`). Its first
+  download takes about a minute, after which it is cached. `"flytable"` gets the SeaTable
+  one.
+- **The neuPrint mirror** (`annotations="neuprint"`) needs no CAVE login and has more of
+  almost everything: 153,984 neurons with a `type` against codex's 118,446, and 154,830
+  with a transmitter against 115,601.
 - **Except `side`.** The mirror has one for 8,153 neurons; codex has one for all 158,250.
   Rather than hand you a `side` column that is 95% null, the neuPrint source **declares
   it absent**, so `ds.ids("PFNd", side="left")` refuses and names the source that can
-  answer instead of quietly returning 0 of 18. Use `BANC(annotations="cave")` when side
-  matters.
-- `codex_annotations` is **long-format** — 1.84 M rows across 32 classification systems.
-  connecto pivots it to wide and fetches it in chunks, because it will not come down in
+  answer instead of quietly returning 0 of 18.
+- `codex_annotations` is **long-format** — 1.99 M rows across 32 classification systems.
+  connecto pivots it to wide and fetches it in parts, because it will not come down in
   one request.
 - Whichever source you pick works on either backend: annotation source and query backend
   are independent choices, and the neuPrint source is reached through the spec's neuPrint

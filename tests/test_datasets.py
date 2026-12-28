@@ -314,12 +314,12 @@ def test_l2_is_present_exactly_where_the_cache_is():
     skeleton fallback, so nothing could hold a dataset to the claim. Now it carries the
     `.l2` namespace, and the conformance suite checks it."""
     assert hasattr(co.get_dataset("flywire-production"), "l2")   # has an L2 cache
-    assert hasattr(co.get_dataset("banc", backend="cave"), "l2")
+    assert hasattr(co.get_dataset("banc"), "l2")                 # CAVE is the default
     # The public FlyWire stack has no L2 cache, on either backend.
     assert not hasattr(co.get_dataset("flywire", backend="cave"), "l2")
     assert not hasattr(co.get_dataset("hemibrain"), "l2")        # neuPrint: no chunkedgraph
     # ...and neuPrint never has one, even for a dataset whose CAVE copy does.
-    assert not hasattr(co.get_dataset("banc"), "l2")             # neuPrint is the default
+    assert not hasattr(co.get_dataset("banc", backend="neuprint"), "l2")
 
 
 def test_asking_for_l2_without_a_cache_names_the_dataset():

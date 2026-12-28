@@ -217,11 +217,11 @@ def test_a_refusal_names_the_backend_that_can_do_it():
 
 def test_backend_and_dataset_are_orthogonal():
     # BANC is served by both, at the same snapshot. This is the fact the whole
-    # spec/registry design exists to express. neuPrint is listed first, so it is the
-    # default: same snapshot, faster, and it has ROIs.
+    # spec/registry design exists to express. CAVE is listed first, so it is the
+    # default: neuPrint does not have the dataset yet.
     banc = co.get_spec("banc")
-    assert banc.backend_kinds == ("neuprint", "cave")
-    assert banc.backend() is banc.backend("neuprint")  # first == default
+    assert banc.backend_kinds == ("cave", "neuprint")
+    assert banc.backend() is banc.backend("cave")  # first == default
     assert banc.backend("cave").default_version == 888
     assert banc.backend("neuprint").source.endswith("banc:v888")
 
@@ -333,7 +333,7 @@ def test_neuprint_no_longer_denies_transmitters_wholesale():
     for name in ("hemibrain", "fish2"):
         assert not _row(m, name, "neuprint")["nt_per_synapse"], name
     # BANC is the one dataset that has them through *both* doors.
-    assert co.get_spec("banc").backends_with(Cap.NT_PER_SYNAPSE) == ("neuprint", "cave")
+    assert co.get_spec("banc").backends_with(Cap.NT_PER_SYNAPSE) == ("cave", "neuprint")
 
 
 def test_nt_records_which_column_it_came_from():
@@ -489,10 +489,11 @@ def test_annotations_fields_reports_the_source_it_will_actually_read():
     assert neuprint["side"] == public["side"] == ("side",)
 
 
-def test_flywire_and_banc_default_to_their_neuprint_annotations():
-    for name in ("flywire", "banc"):
+def test_default_annotations_of_datasets_with_a_neuprint_mirror():
+    # BANC's mirror is not on the server yet, so nothing may depend on it by default
+    for name, default in (("flywire", "neuprint"), ("banc", "cave")):
         spec = co.get_spec(name)
-        assert spec.annotation_source("auto").name == "neuprint", name
+        assert spec.backend().kind == spec.annotation_source("auto").name == default
         # ...and the ones it displaced are still reachable by name.
         assert {"flytable"} < {s.name for s in spec.annotation_sources}, name
 
@@ -505,7 +506,7 @@ def test_a_field_a_source_disclaims_points_at_the_source_that_has_it():
     """The annotation-source counterpart of "the cave backend does".
 
     A refusal that names the thing which *would* have worked is the difference
-    between a dead end and a next step - and `side` is missing from BANC's default
+    between a dead end and a next step - and `side` is missing from BANC's neuPrint
     source for a reason that has a remedy one argument away.
     """
     from connecto.core.criteria import _other_source
