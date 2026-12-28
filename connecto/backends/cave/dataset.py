@@ -34,7 +34,7 @@ from ...exceptions import CapabilityError
 from . import versions as _versions
 from .l2 import L2
 from .proofreading import Proofreading
-from .query import query
+from .query import CACHE_REVISION, query
 
 logger = logging.getLogger("connecto")
 
@@ -124,8 +124,7 @@ class CAVEDataset(Dataset):
         # caveclient only maps the image for "raw"/"cloudvolume".
         return self.client.info.image_source(format_for="raw")
 
-    # Raise it to disown edges cached by an earlier version. 2: complete results.
-    _edge_cache_revision = "2"
+    _edge_cache_revision = CACHE_REVISION
 
     _edge_colmap = {"pre": "pre_pt_root_id", "post": "post_pt_root_id", "weight": "n_syn", "roi": "neuropil"}
     _SYNAPSE_COLMAP = {
@@ -258,7 +257,7 @@ class CAVEDataset(Dataset):
                 b.edge_view,
                 is_view=True,
                 filter_in_dict=filters,
-                materialization_version=int(version.value) if not version.is_live else None,
+                **self._mat_kwargs(version),
             )
             if min_weight > 1:
                 df = df[df["n_syn"] >= min_weight]

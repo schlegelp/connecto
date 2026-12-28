@@ -43,9 +43,11 @@ are listed under **Changed** rather than left for you to find.
   into a garbage voxel index.
 - `neuron_to_segments` looks up all neurons' nodes in one go rather than one neuron
   at a time. Same rows, same order.
-- Clio annotations are downloaded once per handle and no longer cached on disk. Clio is
-  edited all the time and does not say when it last was, so a stored copy could be out
-  of date without any sign of it.
+- Clio annotations, and annotations and edges from CAVE with `version="live"`, are no
+  longer cached on disk. They can change without any sign of it, so a stored copy could be
+  out of date. Annotations are downloaded once per handle.
+- `AnnotationSource` has no option `chunked` any more. Every table is now read in parts
+  if it has to be.
 
 ### Fixed
 
@@ -58,6 +60,8 @@ are listed under **Changed** rather than left for you to find.
   (`annotations="cave"`). They were read page by page, but the server does not keep the
   order of rows between pages, and its count of rows is too low. A test in December 2026
   missed 188,598 of 1,994,371 rows. They are now read by ranges of row IDs.
+- `annotations.get(version=...)` on a CAVE table returned the annotations of the handle's
+  own version instead.
 - Copies of CAVE annotations and edges that were cached by earlier versions are not used
   any more, since they may be incomplete.
 - **Clio annotations for the male CNS came back empty**, or not at all. The name of the

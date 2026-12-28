@@ -159,14 +159,12 @@ BANC_SPEC = DatasetSpec(
             },
         ),
         # codex_annotations is long-format: one row per (root_id, key, value),
-        # with 32 distinct keys where other datasets would have 32 columns. It also
-        # reliably fails to download in one request, hence chunked=True.
+        # with 32 distinct keys where other datasets would have 32 columns.
         AnnotationSource(
             "cave",
             "cave_table",
             "codex_annotations",
             id_column="pt_root_id",
-            chunked=True,
             pivot=("classification_system", "cell_type"),
         ),
         # BANC's live annotations live on the *official* SeaTable cloud (base

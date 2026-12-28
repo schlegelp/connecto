@@ -15,27 +15,17 @@ from __future__ import annotations
 
 import pandas as pd
 
-from ..backends.cave.query import query, query_whole_table
-
-__all__ = ["fetch_cave_table", "cave_context"]
-
-
-def cave_context(ds):
-    """(CAVEclient, version-kwargs) for this dataset's CAVE backend.
-
-    Note this borrows a whole CAVE *handle*, not just a client, so the version it
-    reads at is resolved by the same rules a first-class CAVE handle uses - rather
-    than the "newest materialization" this used to guess at, which was a third
-    spelling of a decision `CAVEDataset._resolve_version` already owns.
-    """
-    from . import borrow
-
-    cave = borrow(ds, "cave")
-    return cave.client, cave._mat_kwargs(cave.version)
+__all__ = ["fetch_cave_table"]
 
 
 def fetch_cave_table(source, ds, version) -> pd.DataFrame:
-    client, kwargs = cave_context(ds)
-    # Some tables (BANC's codex_annotations) reliably fail to come back in one go.
-    fetch = query_whole_table if source.chunked else query
-    return fetch(client.materialize, source.location, **kwargs)
+    # This borrows a whole CAVE *handle*, not just a client, so the version it reads at
+    # is resolved by the same rules a first-class CAVE handle uses - rather than the
+    # "newest materialization" this used to guess at, which was a third spelling of a
+    # decision `CAVEDataset._resolve_version` already owns.
+    from . import borrow
+
+    cave = borrow(ds, "cave")
+    if cave is not ds:
+        version = cave.version  # `version` is another backend's
+    return cave._query(source.location, **cave._mat_kwargs(version))

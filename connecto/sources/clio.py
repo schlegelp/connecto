@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import pandas as pd
 
+from ..auth import get_token
 from ..exceptions import IncompleteResultError, MissingDependencyError
 
 __all__ = ["fetch_clio"]
@@ -20,8 +21,6 @@ def fetch_clio(source, ds, version) -> pd.DataFrame:
         raise MissingDependencyError.for_extra(
             "clio-py", "clio", f"Fetching clio annotations for {ds.label}"
         ) from e
-
-    from ..auth import get_token
 
     # The dataset belongs to the client. As an argument of `fetch_annotations` it
     # would be one more *filter*, which matches no neuron and raises nothing.

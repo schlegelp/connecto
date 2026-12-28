@@ -19,21 +19,25 @@ from ..core.spec import MULTI_SEP, AnnotationSource
 
 __all__ = ["borrow", "cache_revision", "fetch", "freshness", "is_cacheable"]
 
-# Raise one to disown the tables that an earlier version of connecto cached from this
-# kind of source. cave_table: these could be missing rows and hold others twice.
-_CACHE_REVISIONS = {"cave_table": "2"}
-
 
 def cache_revision(source: AnnotationSource) -> str:
-    return _CACHE_REVISIONS.get(source.kind, "")
+    """Changes when connecto fixes how it reads a source, to disown older copies."""
+    if source.kind == "cave_table":
+        from ..backends.cave.query import CACHE_REVISION
+
+        return CACHE_REVISION
+    return ""
 
 
-def is_cacheable(source: AnnotationSource) -> bool:
+def is_cacheable(source: AnnotationSource, version) -> bool:
     """Whether a table may be kept on disk.
 
-    Not clio's: it is edited all the time and does not say when it last was, so
-    there would be no telling when a stored copy is out of date.
+    Not if it can change without there being a sign of it, as there would be no telling
+    when a stored copy is out of date. That is clio, and a CAVE table read live. The
+    other live sources have a token for it, see :func:`freshness`.
     """
+    if source.kind == "cave_table":
+        return not getattr(version, "is_live", False)
     return source.kind != "clio"
 
 

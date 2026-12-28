@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import re
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -23,8 +25,8 @@ CAP = 100
 class Materialize:
     """Like the real one: at most CAP rows, in any order, and a header if cut short."""
 
-    def __init__(self, table, *, has_ids=True, cap=CAP):
-        self.table, self.has_ids, self.cap = table, has_ids, cap
+    def __init__(self, table, *, has_ids=True):
+        self.table, self.has_ids = table, has_ids
         self.session = requests.Session()
         self.rng = np.random.default_rng(0)
         self.n_queries = 0
@@ -34,7 +36,8 @@ class Materialize:
 
     def query_view(
         self, name, *, filter_in_dict=None, filter_greater_equal_dict=None,
-        filter_less_dict=None, limit=None, materialization_version=None,
+        filter_less_dict=None, limit=None, metadata=True, select_columns=None,
+        materialization_version=None,
     ):
         self.n_queries += 1
         df = self.table
@@ -49,16 +52,13 @@ class Materialize:
             df = df[df[col] < value]
         df = df.sample(frac=1, random_state=self.rng)
 
-        cap = min(self.cap, limit or self.cap)
+        cap = min(CAP, limit or CAP)
         headers = {}
         if len(df) >= cap:
             headers["Warning"] = f'201 - "Limited query to {cap} rows'
         for hook in self.session.hooks["response"]:
             hook(SimpleNamespace(headers=headers))
         return df.head(cap).reset_index(drop=True)
-
-    def get_annotation_count(self, name, version=None):
-        return len(self.table)
 
 
 def synapses(n=2_000, neurons=40, seed=1):
@@ -131,21 +131,21 @@ def test_what_cannot_be_split_raises():
         q.query(mat, "edges", is_view=True, filter_in_dict={"pre": table["pre"].iloc[:1]})
 
 
-def test_whole_table(monkeypatch):
-    monkeypatch.setattr(q, "PAGE", 60)
-    table = synapses()
-    got = q.query_whole_table(Materialize(table), "ann", materialization_version=1)
-    assert_same_rows(got, table)
-
-
-def test_whole_table_does_not_rely_on_the_count(monkeypatch):
-    """BANC's `codex_annotations` has 153,293 rows more than the service says."""
-    monkeypatch.setattr(q, "PAGE", 60)
-    table = synapses()
+def test_parts_that_would_be_cut_short_are_not_asked_for():
+    """Once some parts are in, it is clear how many rows to expect of the others."""
+    table = synapses(n=4_000, neurons=64)
     mat = Materialize(table)
-    monkeypatch.setattr(mat, "get_annotation_count", lambda name, version=None: 900)
-    got = q.query_whole_table(mat, "ann", materialization_version=1)
-    assert_same_rows(got, table)
+    assert_same_rows(q.query(mat, "syn", filter_in_dict={"pre": table["pre"].unique()}), table)
+    # 64 parts of one neuron each, and 3 queries to find out: 64, 16 and 4 neurons
+    assert mat.n_queries == 64 + 3
+
+
+def test_nothing_in_connecto_asks_cave_directly():
+    """Results can only be relied on if they come through `query`."""
+    root = Path(co.__file__).parent
+    calls = re.compile(r"\.(query_table|query_view|synapse_query|live_live_query|live_query)\(")
+    found = [p.name for p in root.rglob("*.py") if calls.search(p.read_text("utf-8"))]
+    assert found == ["query.py"]
 
 
 def test_edges_are_complete():
@@ -153,10 +153,8 @@ def test_edges_are_complete():
     table = synapses().rename(columns={"pre": "pre_pt_root_id", "post": "post_pt_root_id"})
     ids = table["pre_pt_root_id"].unique()
 
-    mat = Materialize(table)
-
     class Client:
-        materialize = mat
+        materialize = Materialize(table)
 
     class DS(CAVEDataset):
         client = Client()
@@ -166,9 +164,6 @@ def test_edges_are_complete():
             pass
 
     ds = DS()
-    # The columns and units are the server's business
-    ask = mat.query_table
-    mat.query_table = lambda name, select_columns=None, **kw: ask(name, **kw)
     version = SimpleNamespace(is_live=False, value=1)
 
     edges = ds._fetch_edges(ids, None, version, by_roi=False, min_weight=1, rois=None)
@@ -267,3 +262,24 @@ def test_cave_tables_cached_before_the_fix_are_not_used(tmp_path, monkeypatch):
 
     assert Annotations(DS())._table(src, "v1")["root_id"].tolist() == [1, 2]
     assert not old.exists()
+
+
+@pytest.mark.parametrize("kind", ["clio", "cave_table"])
+def test_live_annotations_are_not_stored(kind, tmp_path, monkeypatch):
+    from connecto.sources import is_cacheable
+
+    live, frozen = SimpleNamespace(is_live=True), SimpleNamespace(is_live=False)
+    src = AnnotationSource("x", kind, "table")
+    assert not is_cacheable(src, live)
+    assert is_cacheable(src, frozen) == (kind == "cave_table")
+
+
+def test_cave_table_is_read_at_the_version_asked_for(monkeypatch):
+    from connecto.sources.cave_table import fetch_cave_table
+
+    ds = co.MICrONS()
+    asked = []
+    monkeypatch.setattr(type(ds), "_query", lambda self, name, **kw: asked.append(kw))
+    version = SimpleNamespace(is_live=False, value=943)
+    fetch_cave_table(AnnotationSource("x", "cave_table", "t"), ds, version)
+    assert asked == [{"materialization_version": 943}]

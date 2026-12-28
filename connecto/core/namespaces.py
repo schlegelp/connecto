@@ -161,8 +161,8 @@ class Annotations(_Namespace):
 
         from ..sources import cache_revision, freshness, is_cacheable
 
-        if not is_cacheable(src):
-            say("downloading from remote (edited all the time, so never cached)...")
+        if not is_cacheable(src, version):
+            say("downloading from remote (live, so never cached)...")
             table = self._memo[memo_key] = ds._fetch_annotations(src, version)
             return table
 
@@ -182,9 +182,9 @@ class Annotations(_Namespace):
             say("downloading from remote (caching is disabled)...")
             table = key.write(ds._fetch_annotations(src, version))
         elif key.superseding():
-            # A stale file under an older freshness token is still on disk: the source
-            # has moved on since we last cached it (or connecto has since fixed how it
-            # reads it), so this is a refresh, not a first fetch. `supersede` then removes the file it replaced.
+            # An older file is still on disk: the source has moved on since we last
+            # cached it, or connecto has fixed how it reads it. So this is a refresh, not
+            # a first fetch. `supersede` then removes the file it replaced.
             say("local copy is out of date - refreshing the local cache from remote...")
             table = key.write(ds._fetch_annotations(src, version))
             key.supersede()
@@ -301,7 +301,7 @@ class Connectivity(_Namespace):
         rois = ds._resolve_opt("rois", rois, Cap.ROI_CONN, default=None)
 
         entry = None
-        if cache:
+        if cache and not v.is_live:  # which would be out of date the next time
             entry = _cache.CacheEntry(
                 ds.name, v, "edges",
                 ids.tobytes(), upstream, downstream, by_roi, rois, min_weight,
