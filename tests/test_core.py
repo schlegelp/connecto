@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 import numpy as np
 import pandas as pd
 import pytest
 
 import connecto as co
 from connecto.core.criteria import to_criteria
-from connecto.core.schemas import normalize_annotations, normalize_edges
+from connecto.core.schemas import normalize_annotations, normalize_edges, stamp
 from connecto.core.spec import Cap
-from connecto.core.version import semantic_key, sort_versions
+from connecto.core.version import Version, semantic_key, sort_versions
 
 # --------------------------------------------------------------------- versions
 
@@ -95,6 +97,21 @@ def test_edges_are_a_closed_schema():
 
     kept = normalize_edges(raw, _FakeDS(), colmap=colmap, extra=True)
     assert "ach" in kept.columns
+
+
+def test_frames_can_be_saved_as_parquet(tmp_path):
+    """pandas writes `attrs` as JSON, which has no dates."""
+    then = datetime(2023, 9, 30, tzinfo=UTC)
+    df = stamp(pd.DataFrame({"id": [1]}), _FakeDS(), query="edges", version=Version("783", backend="cave", timestamp=then))
+    df.to_parquet(tmp_path / "x.parquet")
+    prov = pd.read_parquet(tmp_path / "x.parquet").attrs["connecto"]
+    assert datetime.fromisoformat(prov["version_timestamp"]) == then
+    assert datetime.fromisoformat(prov["fetched"]).tzinfo
+
+
+def test_midline_neurons_of_manc_are_in_the_center():
+    names = co.get_spec("manc").side_map
+    assert {names[x] for x in ("Midline", "MID", "BIL")} == {"center"}
 
 
 def test_type_is_coalesced_by_priority():

@@ -13,6 +13,20 @@ are listed under **Changed** rather than left for you to find.
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-29
+
+### Changed
+
+- The male CNS is now version v1.0.1 by default. neuPrint does not serve v1.0 at the moment, so
+  `MaleCNS()` failed. The segmentation is that of v1.0.1, too.
+- `attrs["connecto"]["fetched"]` and `["version_timestamp"]` are text in ISO format instead of
+  `datetime`. `datetime.fromisoformat` turns them back.
+
+### Fixed
+
+- Tables could not be saved with `to_parquet`, as that writes their `attrs` as JSON.
+- MANC: neurons on the midline had no `side`. They are now `"center"`, as in the other datasets.
+
 ## [0.5.0] - 2026-12-28
 
 **Some results change with this version:**
@@ -391,6 +405,7 @@ Initial release: one interface over CAVE and neuPrint.
 - `ds.cite()`, because connecto knows exactly which dataset produced the numbers in your
   figure.
 
+[0.5.1]: https://github.com/schlegelp/connecto/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/schlegelp/connecto/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/schlegelp/connecto/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/schlegelp/connecto/compare/v0.2.0...v0.3.0
