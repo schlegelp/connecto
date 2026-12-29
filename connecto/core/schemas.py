@@ -81,17 +81,21 @@ def stamp(df: pd.DataFrame, ds, *, query: str, version=None, raw_columns=None):
     Survives most pandas operations via ``df.attrs`` and means a frame can always
     tell you which dataset, backend and version it came from - which matters a
     lot once you have frames from six datasets in one notebook.
+
+    Times are text in ISO format, because pandas writes ``attrs`` as JSON when it
+    saves a frame as Parquet.
     """
+    timestamp = getattr(version, "timestamp", None)
     df.attrs["connecto"] = {
         "dataset": ds.name,
         "backend": ds.backend_kind,
         "source": ds.source,
         "version": str(version) if version is not None else None,
-        "version_timestamp": getattr(version, "timestamp", None),
+        "version_timestamp": timestamp.isoformat() if timestamp is not None else None,
         "query": query,
         # Which of the dataset's synapses, if it has more than one set
         "synapses": getattr(getattr(ds, "spec", None), "synapses", "") or None,
-        "fetched": datetime.now(UTC),
+        "fetched": datetime.now(UTC).isoformat(),
         "raw_columns": list(raw_columns) if raw_columns is not None else None,
     }
     return df

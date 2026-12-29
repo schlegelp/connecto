@@ -338,7 +338,7 @@ is now, whatever version the rest comes from.
 > preprint; there is no journal version yet.
 >
 > **Find it** [male-cns.janelia.org](https://male-cns.janelia.org/) ·
-> [neuPrint](https://neuprint.janelia.org/?dataset=male-cns:v1.0)
+> [neuPrint](https://neuprint.janelia.org/?dataset=male-cns:v1.0.1)
 
 - **Per-synapse transmitters**, seven classes (no tyramine, no `unknown`).
 - **Neuron-level `nt` is `consensusNt`, not `predictedNt`.** Both cover the same 174,165

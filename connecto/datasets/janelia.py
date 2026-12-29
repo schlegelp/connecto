@@ -70,7 +70,10 @@ _DVID_CAPS = _NEUPRINT_SEG_CAPS | {Cap.VOXELS}
 
 # Janelia's side vocabularies. hemibrain/maleCNS use L/R/M; MANC uses LHS/RHS.
 _LRM = {"L": "left", "R": "right", "M": "center", "C": "center"}
-_LHS = {"LHS": "left", "RHS": "right", "M": "center", "UNK": None}
+_LHS = {
+    "LHS": "left", "RHS": "right", "UNK": None,
+    "M": "center", "Midline": "center", "MID": "center", "BIL": "center",
+}
 
 _NP = AnnotationSource("neuprint", "neuprint", id_column="bodyId")
 
@@ -193,14 +196,14 @@ MALECNS = DatasetSpec(
     ),
     links={
         "website": "https://male-cns.janelia.org/",
-        "neuprint": "https://neuprint.janelia.org/?dataset=male-cns:v1.0",
+        "neuprint": "https://neuprint.janelia.org/?dataset=male-cns:v1.0.1",
         "clio": "https://clio.janelia.org/",
         "data": "https://male-cns.janelia.org/download/",
     },
     backends=(
         BackendSpec(
             "neuprint",
-            "neuprint.janelia.org/male-cns:v1.0",
+            "neuprint.janelia.org/male-cns:v1.0.1",
             edge_files={
                 f"male-cns:{v}": EdgeFile(
                     f"https://storage.googleapis.com/flyem-male-cns/{v}/"
@@ -271,7 +274,7 @@ MALECNS = DatasetSpec(
     side_map=_LRM,
     voxel_size=(8, 8, 8),
     template_space="JRCFIB2022Mraw",
-    segmentation_source="precomputed://gs://flyem-male-cns/v1.0/segmentation",
+    segmentation_source="precomputed://gs://flyem-male-cns/v1.0.1/segmentation",
     mesh_lod=1,  # as hemibrain
     capabilities=_DVID_CAPS | {Cap.NT_PER_SYNAPSE},
     example_ids=(10001, 10002),
