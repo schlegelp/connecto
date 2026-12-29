@@ -8,9 +8,9 @@ first call downloads and every call after reads from disk — within one handle 
 in-process memo (a handle is pinned to a version, so it reads a source once and reuses
 it), and across runs from `~/.connecto/cache`.
 
-That is the only thing cached without being asked. When the source is **live** — FlyTable,
-or a neuPrint instance still being curated — connecto re-validates it cheaply so an edit
-upstream is never served stale; see [Live sources](#live-sources).
+When the source is **live** — FlyTable, or a neuPrint instance still being curated —
+connecto re-validates it cheaply so an edit upstream is never served stale; see
+[Live sources](#live-sources).
 
 Because that decision is invisible otherwise, `annotations.get()` says it out loud —
 which source, and whether the data came from the remote server, the local cache, a cache
@@ -25,6 +25,11 @@ FlyWire (FAFB) public release: 'flytable' annotations [FlyTable main.info,optic_
 
 Pass `verbose=False` to silence it. Only a direct `annotations.get()` speaks; the same
 table loaded behind the scenes to resolve `ds.ids("DA1_lPN")` stays quiet.
+
+**Edge files.** `connectivity.edges(via="file")` downloads the file with all edges of a
+release once and keeps it. These files can be large, so the download says so when it starts.
+
+Nothing else is stored on disk without being asked.
 
 ## What is cached on request
 
@@ -41,7 +46,7 @@ anybody ever runs would fill a disk quietly. You opt in for the ones you will re
 ## The cache key cannot betray you
 
 ```python
-CacheEntry(ds.name, version, "edges", ids, upstream, downstream, by_roi, rois, min_weight)
+CacheEntry(ds.name, version, "edges", ids, upstream, downstream, by_roi, rois, min_weight, revision)
 ```
 
 The **version is part of the key**. This is the whole reason to trust it.
@@ -53,7 +58,11 @@ a different entry.
 
 The same applies across datasets and backends. `cn.BANC(backend="cave")` and
 `cn.BANC(backend="neuprint")` do not share cache entries, even though they describe the
-same snapshot, because their raw frames differ.
+same snapshot, because their raw frames differ. The backend is not a part of the key itself:
+the two name their versions differently (`888` and `banc:v888`), and that keeps them apart.
+
+The `revision` is connecto's own. It is raised when a fix changes the results, so that
+copies from before the fix are not used any more.
 
 ## Live sources
 
@@ -97,8 +106,15 @@ import connecto as cn
 cn.cache.cache_dir()          # where it lives
 cn.cache.size()               # bytes
 cn.cache.clear()              # all of it
-cn.cache.clear("flywire")     # just one dataset
+cn.cache.clear("flywire")     # just one dataset, by its `ds.name`
 ```
+
+If nothing is cached under that name, `clear` raises `NoSuchDatasetError` and lists what
+there is.
+
+Clearing only affects the disk. A dataset that you have already created keeps its annotations
+in memory, so create it again (`fw = cn.FlyWire()`) to get fresh ones. `clear` warns you
+about this.
 
 The default location is `~/.connecto/cache`. Override it:
 
@@ -128,7 +144,7 @@ cutout spanning 500 chunks from re-reading the same index 500 times.
 
 ## The rule
 
-The cache is keyed on `(dataset, backend, version, query)` — plus a freshness token for
+The cache is keyed on `(dataset, version, query, revision)` — plus a freshness token for
 the annotation sources that are not frozen at a version (see [Live sources](#live-sources)).
 If any of those differ, you get a fresh fetch. If they are identical, the answer genuinely
 cannot have changed — because either the materialization is frozen, or the token would have

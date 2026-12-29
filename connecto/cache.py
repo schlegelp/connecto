@@ -37,6 +37,7 @@ import hashlib
 import os
 import re
 import shutil
+import warnings
 from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlparse
@@ -45,11 +46,12 @@ from uuid import uuid4
 import pandas as pd
 import requests
 
-from .exceptions import ConnectoError
+from .exceptions import ConnectoError, NoSuchDatasetError
 
 __all__ = ["cache_dir", "clear", "size", "enabled", "CacheEntry", "download"]
 
-CACHE_ROOT = Path(os.environ.get("CONNECTO_CACHE_DIR", "~/.connecto/cache")).expanduser()
+# `or`, as an empty path would be the current folder, which `clear` would then delete
+CACHE_ROOT = Path(os.environ.get("CONNECTO_CACHE_DIR") or "~/.connecto/cache").expanduser()
 
 
 def enabled() -> bool:
@@ -60,8 +62,12 @@ _UNSAFE = re.compile(r'[<>:"/\\|?*\s]+')
 
 
 def _safe(part) -> str:
-    """neuPrint versions look like "banc:v888" - fine on POSIX, illegal on Windows."""
-    return _UNSAFE.sub("_", str(part)).strip("_") or "_"
+    """The name of a single folder, which cannot lead anywhere else.
+
+    neuPrint versions look like "banc:v888" - fine on POSIX, illegal on Windows.
+    """
+    name = _UNSAFE.sub("_", str(part)).strip("_")
+    return "_" if name in ("", ".", "..") else name
 
 
 def cache_dir(*parts) -> Path:
@@ -213,10 +219,28 @@ def download(url: str, to: Path, *, verbose: bool = True, size: str = "") -> Pat
 
 
 def clear(dataset: str | None = None):
-    """Delete cached data - for one dataset, or all of it."""
-    target = CACHE_ROOT / dataset if dataset else CACHE_ROOT
-    if target.exists():
-        shutil.rmtree(target)
+    """Delete cached data - for one dataset (by its ``ds.name``), or all of it.
+
+    Raises :class:`~connecto.exceptions.NoSuchDatasetError` if nothing is cached under
+    that name. Datasets that are already in use keep what they have in memory.
+    """
+    target = CACHE_ROOT
+    if dataset is not None:
+        # Compared by name, as `exists()` ignores the case on some file systems
+        names = sorted(d.name for d in CACHE_ROOT.glob("*") if d.is_dir())
+        if _safe(dataset) not in names:
+            have = f"There is: {', '.join(names)}." if names else "The cache is empty."
+            raise NoSuchDatasetError(f"Nothing is cached for {dataset!r}. {have}")
+        target = CACHE_ROOT / _safe(dataset)
+    if not target.exists():
+        return
+
+    shutil.rmtree(target)
+    warnings.warn(
+        "Cleared the cache on disk. Datasets that you have already created still hold "
+        "their annotations in memory: create them again to get fresh ones.",
+        stacklevel=2,
+    )
 
 
 def size() -> int:

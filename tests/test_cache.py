@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
+import warnings
+from pathlib import Path
 from types import SimpleNamespace
 
 import pandas as pd
 import pytest
 
 from connecto import cache as _cache
+from connecto.exceptions import NoSuchDatasetError
 
 
 @pytest.fixture
@@ -375,3 +381,55 @@ def test_superseding_leaves_what_others_are_writing(cache_root):
         b.write(df)
         b.supersede()
     assert a.exists() and b.exists()
+
+
+def test_clearing_one_dataset_leaves_the_others_and_warns(cache_root):
+    for name in ("flywire", "manc"):
+        _cache.CacheEntry(name, "v1", "edges").write(pd.DataFrame({"id": [1]}))
+    with pytest.warns(UserWarning, match="create them again"):
+        _cache.clear("flywire")
+    assert [d.name for d in cache_root.iterdir()] == ["manc"]
+
+
+def test_clearing_everything_warns_only_if_there_was_something(cache_root):
+    _entry().write(pd.DataFrame({"id": [1]}))
+    with pytest.warns(UserWarning, match="create them again"):
+        _cache.clear()
+    assert not cache_root.exists()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        _cache.clear()
+
+
+def test_clearing_an_unknown_name_lists_what_there_is(cache_root):
+    with pytest.raises(NoSuchDatasetError, match="cache is empty"):
+        _cache.clear("flywire")
+    for name in ("manc", "flywire"):
+        _cache.cache_dir(name)
+    with pytest.raises(NoSuchDatasetError, match="'FlyWire'.*flywire, manc"):
+        _cache.clear("FlyWire")
+
+
+def test_clearing_never_leaves_the_cache(tmp_path, monkeypatch):
+    root, outside = tmp_path / "cache", tmp_path / "outside"
+    monkeypatch.setattr(_cache, "CACHE_ROOT", root)
+    _cache.cache_dir("flywire", "783")
+    outside.mkdir()
+    for name in ("", ".", "..", "../outside", str(outside), "/", "flywire/783"):
+        with pytest.raises(NoSuchDatasetError):
+            _cache.clear(name)
+    assert outside.exists() and (root / "flywire" / "783").exists()
+
+
+@pytest.mark.parametrize("name", ["", ".", "..", "../..", "/", "/tmp"])
+def test_no_name_leads_out_of_the_cache(cache_root, name):
+    assert _cache.cache_dir(name).resolve().parent == cache_root.resolve()
+
+
+def test_an_empty_cache_dir_is_not_the_current_folder():
+    code = "from connecto import cache; print(cache.CACHE_ROOT)"
+    out = subprocess.run(
+        [sys.executable, "-c", code], env=os.environ | {"CONNECTO_CACHE_DIR": ""},
+        capture_output=True, text=True, check=True,
+    )
+    assert out.stdout.strip() == str(Path("~/.connecto/cache").expanduser())

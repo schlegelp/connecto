@@ -13,6 +13,20 @@ are listed under **Changed** rather than left for you to find.
 
 ## [Unreleased]
 
+### Changed
+
+- `cache.clear("name")` raises `NoSuchDatasetError` if nothing is cached under that name, and
+  lists what there is. It used to do nothing.
+- `cache.clear()` warns that datasets you have already created keep their annotations in
+  memory.
+
+### Fixed
+
+- `cache.clear()` could delete folders outside the cache, for example with `".."` or an
+  absolute path. An empty name deleted the whole cache.
+- An empty `CONNECTO_CACHE_DIR` made the current folder the cache, and `cache.clear()` deleted
+  what was in it. It now means the default location.
+
 ## [0.5.1] - 2026-12-29
 
 ### Changed
