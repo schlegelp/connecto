@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import os
-import subprocess
-import sys
 import warnings
 from pathlib import Path
 from types import SimpleNamespace
@@ -426,10 +423,20 @@ def test_no_name_leads_out_of_the_cache(cache_root, name):
     assert _cache.cache_dir(name).resolve().parent == cache_root.resolve()
 
 
-def test_an_empty_cache_dir_is_not_the_current_folder():
-    code = "from connecto import cache; print(cache.CACHE_ROOT)"
-    out = subprocess.run(
-        [sys.executable, "-c", code], env=os.environ | {"CONNECTO_CACHE_DIR": ""},
-        capture_output=True, text=True, check=True,
-    )
-    assert out.stdout.strip() == str(Path("~/.connecto/cache").expanduser())
+def test_the_cache_has_a_folder_of_its_own(tmp_path, monkeypatch):
+    default = Path("~/.connecto/cache").expanduser()
+    monkeypatch.delenv("CONNECTO_CACHE_DIR", raising=False)
+    assert _cache._root() == default
+    monkeypatch.setenv("CONNECTO_CACHE_DIR", "")  # not the current folder
+    assert _cache._root() == default
+
+    monkeypatch.setenv("CONNECTO_CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(_cache, "CACHE_ROOT", _cache._root())
+    assert _cache.CACHE_ROOT == tmp_path / "connecto_cache"
+    (tmp_path / "results").mkdir()
+    _cache.cache_dir("flywire")
+    with pytest.raises(NoSuchDatasetError, match="There is: flywire.$"):
+        _cache.clear("results")
+    with pytest.warns(UserWarning):
+        _cache.clear()
+    assert [d.name for d in tmp_path.iterdir()] == ["results"]

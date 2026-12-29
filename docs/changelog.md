@@ -19,6 +19,13 @@ are listed under **Changed** rather than left for you to find.
   lists what there is. It used to do nothing.
 - `cache.clear()` warns that datasets you have already created keep their annotations in
   memory.
+- With `CONNECTO_CACHE_DIR` set, the cache is now in the subfolder `connecto_cache` of that
+  folder. `cache.clear()` used to delete everything in the folder, whether it was connecto's
+  or not. Existing copies are not found any more and are downloaded again. To keep them, move
+  the folders of the datasets, for example
+  `cd $CONNECTO_CACHE_DIR && mkdir -p connecto_cache && mv flywire connecto_cache/`.
+  If you do not, delete them by hand, as `clear()` does not see them. The default location
+  has not changed.
 
 ### Fixed
 

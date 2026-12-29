@@ -4,6 +4,8 @@ Layout::
 
     ~/.connecto/cache/<dataset>/<version>/<kind>_<hash>.feather
 
+or, if ``CONNECTO_CACHE_DIR`` is set, in the subfolder ``connecto_cache`` of that.
+
 Staleness is handled by what goes into the key, and that differs by what the source
 is (see :func:`connecto.sources.freshness` and ``Annotations._table``):
 
@@ -50,8 +52,18 @@ from .exceptions import ConnectoError, NoSuchDatasetError
 
 __all__ = ["cache_dir", "clear", "size", "enabled", "CacheEntry", "download"]
 
-# `or`, as an empty path would be the current folder, which `clear` would then delete
-CACHE_ROOT = Path(os.environ.get("CONNECTO_CACHE_DIR") or "~/.connecto/cache").expanduser()
+
+def _root() -> Path:
+    """Always a folder of connecto's own, as `clear` deletes all that is in it.
+
+    Not just "connecto", which is what a checkout of the source code is called.
+    """
+    if folder := os.environ.get("CONNECTO_CACHE_DIR"):
+        return Path(folder).expanduser() / "connecto_cache"
+    return Path("~/.connecto/cache").expanduser()
+
+
+CACHE_ROOT = _root()
 
 
 def enabled() -> bool:

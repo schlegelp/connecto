@@ -119,9 +119,11 @@ about this.
 The default location is `~/.connecto/cache`. Override it:
 
 ```bash
-export CONNECTO_CACHE_DIR=/scratch/me/connecto
-export CONNECTO_NO_CACHE=1     # disable entirely
+export CONNECTO_CACHE_DIR=/scratch/me     # the cache is then in /scratch/me/connecto_cache
+export CONNECTO_NO_CACHE=1                # disable entirely
 ```
+
+connecto always makes its own subfolder there, so that `clear()` cannot delete anything else.
 
 Frames are stored as Feather, which preserves dtypes — a cache that round-tripped
 through CSV would give you back `float64` root IDs, and you would be back to the very
